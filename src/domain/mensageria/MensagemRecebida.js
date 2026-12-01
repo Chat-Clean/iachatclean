@@ -28,6 +28,9 @@ const TIPOS_CONHECIDOS = Object.freeze(['text', 'image', 'audio', 'ptt', 'docume
  * @param {{ link: string|null, mensagem: string|null, metodo: string }|null} [campos.anuncio]
  *   Origem de clique em anúncio: link da campanha e a mensagem pré-pronta do
  *   cliente (null quando não deu para recortar). O rastreio já saiu do texto.
+ * @param {{ canal: 'v2', accountId: number, conversationId: number }|null} [campos.destino]
+ *   Para onde a resposta volta quando a mensagem chegou pelo ChatClean V2.
+ *   Null no ChatClean antigo, que recebe a resposta no corpo da requisição.
  */
 function criar(campos) {
     if (!campos || !campos.chatId) {
@@ -45,7 +48,8 @@ function criar(campos) {
         mediaMimetype: campos.mediaMimetype ?? null,
         quotedText: campos.quotedText ?? null,
         nomeContato: campos.nomeContato ?? '',
-        anuncio: campos.anuncio ? Object.freeze({ ...campos.anuncio }) : null
+        anuncio: campos.anuncio ? Object.freeze({ ...campos.anuncio }) : null,
+        destino: campos.destino ? Object.freeze({ ...campos.destino }) : null
     });
 }
 
