@@ -17,6 +17,7 @@ const { normalizarPhone } = require('../../../shared/telefone');
 const MensagemRecebida = require('../../../domain/mensageria/MensagemRecebida');
 const { MOTIVOS, descartar } = require('../../../domain/mensageria/MotivoDeDescarte');
 const { extrairFalaDoCliente, ehMensagemDeAnuncio } = require('./anuncio');
+const { ehEventoV2, traduzirV2 } = require('../v2/tradutorV2');
 
 const MAX_DESEMBRULHOS = 6; // teto para não girar em payload malformado
 
@@ -149,6 +150,9 @@ function traduzir(bruto, opcoes = {}) {
     const ignorarGrupos = opcoes.ignorarGrupos !== false;
     const soPendentes = opcoes.soPendentes !== false;
     const body = normalizarCorpo(bruto);
+
+    // ChatClean V2 (Agent Bot): formato e regras próprios.
+    if (ehEventoV2(body)) return traduzirV2(body, { soPendentes });
 
     // O ChatClean marca o tipo de evento. Só mensagem nova vira turno.
     if (body && body.event && body.event !== 'NewMessage') {

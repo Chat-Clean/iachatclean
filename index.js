@@ -26,6 +26,10 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 //  PORT            = Porta do servidor (padrão: 3000)
 // =============================================================
 const CC_PUSH_URL    = process.env.CC_PUSH_URL    || '';
+// ChatClean V2: a IA é um Agent Bot. Responde pela API de conversas do V2 com o
+// token do bot (Configurações → Bots). Sem as duas, eventos do V2 são ignorados.
+const CC_V2_URL       = (process.env.CC_V2_URL || '').trim();
+const CC_V2_BOT_TOKEN = (process.env.CC_V2_BOT_TOKEN || '').trim();
 const WEBHOOK_SECRET  = (process.env.WEBHOOK_SECRET || '').trim();
 const EQUIPE_NUMERO  = process.env.EQUIPE_NUMERO  || '';
 const IA_ALLOWED_CONTACTS = (process.env.IA_ALLOWED_CONTACTS || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -93,6 +97,12 @@ const RESET_INATIVIDADE = parseInt(process.env.RESET_INATIVIDADE_HORAS || '24', 
 const NOME_ESPECIALISTA = (process.env.NOME_ESPECIALISTA || '').trim();
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+const { criarClienteV2 } = require('./src/infrastructure/chatclean/v2/clienteV2');
+const clienteV2 = criarClienteV2({ baseUrl: CC_V2_URL, token: CC_V2_BOT_TOKEN, http: axios });
+// Conversa do V2 de cada lead (chatId -> { accountId, conversationId }). Vem do
+// evento recebido e fica salva no lead, para as retomadas depois de um redeploy.
+const destinosV2 = new Map();
 const { completar, completarNoPrazo } = criarCompletar({ cliente: openai, aviso: (m) => console.warn('🧠 ' + m) });
 
 const { EMPRESA_INFO, SEGMENTOS, DEPARTAMENTOS } = require('./data');
@@ -138,7 +148,29 @@ const contatoPermitido = (numero) => telefone.contatoPermitido(numero, IA_ALLOWE
 // continuam saindo normalmente por HTTP.
 const capturaCtx = new AsyncLocalStorage();
 
+// Lead que chegou pelo V2: a mensagem ou a nota vai para a conversa dele.
+async function enviarPeloV2(destino, payloadExtra) {
+    try {
+        if (payloadExtra.onlyNote) {
+            await clienteV2.enviarNota(destino, (payloadExtra.note && payloadExtra.note.body) || payloadExtra.body);
+        } else {
+            await clienteV2.enviarMensagem(destino, payloadExtra.body);
+        }
+        return true;
+    } catch (e) {
+        console.error('❌ Erro ao enviar pelo ChatClean V2:', e.response?.data || e.message);
+        return false;
+    }
+}
+
 async function ccPush(number, payloadExtra = {}) {
+    const destinoV2 = destinosV2.get(normalizarPhone(number));
+    if (destinoV2) {
+        const enviou = await enviarPeloV2(destinoV2, payloadExtra);
+        const turno = capturaCtx.getStore();
+        if (enviou && turno && payloadExtra.body && !payloadExtra.onlyNote) turno.enviadasPorPush = (turno.enviadasPorPush || 0) + 1;
+        return enviou;
+    }
     // Resposta ao lead durante um turno síncrono: não sai por push, é devolvida
     // no corpo da requisição. Todo o resto — nota interna no ticket (onlyNote),
     // resumo para a equipe (outro número) e follow-up de reativação (fora de
@@ -215,6 +247,12 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
 
     // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente)
     await ccPush(chatId, { body: resumo, onlyNote: true, note: { body: resumo } });
+    // V2: a conversa sai de "pendente" e cai para a equipe; a IA para de responder.
+    const destinoV2 = destinosV2.get(normalizarPhone(chatId));
+    if (destinoV2) {
+        try { await clienteV2.passarParaEquipe(destinoV2); }
+        catch (e) { console.error('❌ Erro ao passar a conversa do V2 para a equipe:', e.response?.data || e.message); }
+    }
     // Resumo também por WhatsApp interno, se houver número da equipe
     if (EQUIPE_NUMERO) await ccPush(EQUIPE_NUMERO, { body: resumo });
 
@@ -312,6 +350,7 @@ async function varrerFollowUps() {
             try { leadData = await store.getLead(chatId); } catch (_) { continue; }
             if (!leadData || leadData.finalizado || leadData.encerrado) continue;
             if (!leadData.followUpDueAt || leadData.followUpDueAt > agora) continue;
+            if (leadData.destinoV2) destinosV2.set(chatId, leadData.destinoV2);
             await dispararFollowUpReativacao(chatId, leadData);
         }
     } catch (e) {
@@ -746,6 +785,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             leadData = null;
         }
         if (!leadData) leadData = { conversationHistory: [] };
+        if (destinosV2.has(chatId)) leadData.destinoV2 = destinosV2.get(chatId);
         // Spec 0003: o nome do perfil do WhatsApp ("chacara", "Deus") nao e o
         // nome do lead. Fica em nomeContato, so para o CRM e a nota da equipe.
         if (nomeContato) leadData.nomeContato = nomeContato;
@@ -1174,7 +1214,7 @@ async function executarTurno(unidade) {
     }
     if (!captura.mensagens.length && captura.enviadasPorPush) {
         console.log('✅ Turno de ' + unidade.chatId + ' respondeu ' + captura.enviadasPorPush +
-                    ' mensagem(ns) pela Push API (RESPOSTA_VIA_PUSH=true).');
+                    ' mensagem(ns) pela Push API ou pelo ChatClean V2.');
     } else if (!captura.mensagens.length) {
         console.log('ℹ️ Turno de ' + unidade.chatId + ' não gerou resposta ao lead (encaminhamento, loop detectado ou turno silencioso).');
     } else {
@@ -1408,9 +1448,23 @@ async function handleApiMensagem(req, res) {
             return respIgnorado(res, 'rate-limit', parsed.chatId);
         }
 
+        // ChatClean V2: o evento só é atendido com o cliente configurado, e a
+        // resposta sai pela API de conversas, não pelo corpo desta requisição.
+        if (parsed.destino) {
+            if (!clienteV2.configurado()) {
+                console.warn('⚠️ Evento do ChatClean V2 recebido sem CC_V2_URL/CC_V2_BOT_TOKEN — ignorado.');
+                return respIgnorado(res, 'ChatClean V2 não configurado', parsed.chatId);
+            }
+            destinosV2.set(parsed.chatId, parsed.destino);
+        }
+
         // Mídia não suportada (sticker, localização...) → fallback humanizado
         if (!TIPOS_SUPORTADOS.includes(parsed.tipo)) {
             const aviso = 'Pode me mandar por texto o que você precisa? Assim consigo te ajudar melhor.';
+            if (parsed.destino) {
+                await enviarPeloV2(parsed.destino, { body: aviso });
+                return res.status(200).json({ status: 'ok', chatId: parsed.chatId });
+            }
             return res.status(200).json({
                 status: 'ok', chatId: parsed.chatId, timeout: false,
                 respostas: [aviso], resposta: aviso,
@@ -1426,6 +1480,12 @@ async function handleApiMensagem(req, res) {
         );
         if (reenvio) {
             console.log(`↩️ Reenvio de ${parsed.msgId} — aguardando a resposta do turno original.`);
+        }
+        // V2: o Agent Bot não espera o turno (e reenvia se a resposta demorar).
+        // Confirma na hora; as mensagens saem pela API conforme o turno anda.
+        if (parsed.destino) {
+            promessa.catch(e => console.error('❌ Erro no turno do V2 de ' + parsed.chatId + ':', e.message));
+            return res.status(200).json({ status: 'aceito', chatId: parsed.chatId });
         }
         return res.status(200).json(await promessa);
     } catch (e) {
