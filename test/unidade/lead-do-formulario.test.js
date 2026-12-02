@@ -98,10 +98,24 @@ describe('abertura pelos tres caminhos', () => {
         expect(p).toMatch(/peça só a próxima informação que falta/);
     });
 
-    it('CA-011: sem informacao mantem a abertura generica', () => {
-        const p = abertura(aplicarFormulario({}, lerFormulario(null)));
-        expect(p).toMatch(/pergunte o nome da empresa/);
-        expect(abertura({})).toMatch(/pergunte o nome da empresa/);
+    it('CA-011: sem informacao abre com uma pergunta simples, sem pedir a empresa', () => {
+        const lead = aplicarFormulario({}, lerFormulario(null));
+        const p = abertura(lead, determinarProximoCampo({ ...lead }));
+        expect(p).toMatch(/quem responde o WhatsApp da empresa hoje, você ou uma equipe/);
+        expect(p).toMatch(/NÃO pergunte o nome da empresa agora/);
+        expect(p).not.toMatch(/Próxima info do fluxo/);
+        expect(p).toMatch(/"Oi! Tudo bem\? Que bom que você chamou"/);
+        expect(abertura({})).toMatch(/quem responde o WhatsApp/);
+    });
+
+    it('CA-016: sem informacao usa o nome so se o lead o disse', () => {
+        expect(abertura({ nome: 'Joao Silva', nomeDito: true })).toMatch(/"Oi, Joao! Tudo bem\?/);
+        expect(abertura({ nome: 'Deus e fiel', nomeContato: 'Deus e fiel' })).toMatch(/"Oi! Tudo bem\?/);
+    });
+
+    it('CA-017: da segunda mensagem em diante o funil volta a pedir a empresa', () => {
+        const p = promptResposta({ isInicioConversa: false, mensagemSanitizada: 'sou eu mesmo', proximoCampo: determinarProximoCampo({}), leadData: { conversationHistory: [] }, expediente: { aberto: true } });
+        expect(p).toMatch(/Próxima info do fluxo/);
     });
 
     it('CA-012: a abertura so vale na primeira mensagem', () => {

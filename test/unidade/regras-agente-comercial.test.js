@@ -52,9 +52,12 @@ describe('tom e formato', () => {
 });
 
 describe('abertura e qualificacao', () => {
-    it('CA-005: abertura generica apresenta o comercial e pergunta a empresa', () => {
-        expect(SYSTEM_SDR).toMatch(/Oi! Aqui é do comercial da ChatClean\. Pra eu te mostrar o que faz sentido: qual o nome da sua empresa\?/);
-        expect(montar({}, { isInicioConversa: true })).toMatch(/pergunte o nome da empresa/);
+    // Revisado pela spec 0004 (02/12): a abertura sem formulario troca a
+    // apresentacao institucional por uma pergunta simples (playbook, secao 02).
+    it('CA-005: abertura sem formulario faz uma pergunta simples, sem texto institucional', () => {
+        expect(SYSTEM_SDR).toMatch(/quem responde o WhatsApp da empresa hoje, você ou uma equipe\?/);
+        expect(SYSTEM_SDR).not.toMatch(/Aqui é do comercial da ChatClean\. Pra eu te mostrar/);
+        expect(montar({}, { isInicioConversa: true })).toMatch(/NÃO pergunte o nome da empresa agora/);
     });
 
     it('CA-007: autonomo responde empresa e quem decide', () => {

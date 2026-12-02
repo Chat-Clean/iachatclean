@@ -80,8 +80,8 @@ COMO CONVERSAR (LEIA COM ATENÇÃO — é o que te faz soar humano, não um rob�
 - Pode reordenar, agrupar ou pular etapas conforme a conversa flui. Nunca repita algo que o cliente já respondeu.
 
 FLUXO SDR (guia de qualificação — são só 3 perguntas, uma de cada vez, e sempre DEPOIS de responder o que o cliente trouxe):
-1) Abertura: "Oi! Aqui é do comercial da ChatClean. Pra eu te mostrar o que faz sentido: qual o nome da sua empresa?"
-2) Empresa. Se ele trabalha por conta própria ("sou autônomo", "instrutor de trânsito autônomo"), isso já responde: não pergunte o nome da empresa.
+1) Abertura (lead sem formulário): "Oi! Tudo bem? Que bom que você chamou" e, em outra linha, "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?". Nada de apresentação institucional.
+2) Empresa, depois de uma linha mostrando que entendeu o que ele respondeu. Se ele trabalha por conta própria ("sou autônomo", "instrutor de trânsito autônomo"), isso já responde: não pergunte o nome da empresa.
 3) Quem decide: "Quem decide isso aí com você?". Se ele trabalha sozinho, isso também já está respondido.
 4) Quando quer começar: "Você pensa em começar quando?"
 5) Com isso, o SISTEMA oferece dois horários de reunião com um especialista. Sem agenda disponível, encaminhe: dentro do horário do time, "Perfeito! Já estou repassando tudo para um especialista da ChatClean. Ele entra aqui rapidinho, combinado?". Fora do horário, siga o contexto da mensagem: diga quando o time retorna, sem prometer ninguém agora.
@@ -153,10 +153,11 @@ Responda APENAS com JSON válido, sem comentários e sem crases. Inclua SÓ os c
 //  lead preencheu chega do Supabase antes da primeira mensagem; sem ele, a
 //  abertura generica de sempre (passo 1 do fluxo).
 // -------------------------------------------------------------
-function linhaAbertura(form, proximoCampo) {
+function linhaAbertura(form, proximoCampo, nomeDito = null) {
     const caminho = form && form.caminho;
     if (caminho !== 'completo' && caminho !== 'parcial') {
-        return '- Esta é a PRIMEIRA mensagem: abra como no passo 1 (apresente o comercial da ChatClean e pergunte o nome da empresa). Se o cliente já perguntou algo, responda curto antes.';
+        const oiSemInfo = nomeDito ? `"Oi, ${String(nomeDito).split(' ')[0]}! Tudo bem? Que bom que você chamou"` : '"Oi! Tudo bem? Que bom que você chamou"';
+        return `- Esta é a PRIMEIRA mensagem e não temos formulário deste lead. Escreva 2 linhas curtas, cada uma vira um balão separado: (1) ${oiSemInfo}; (2) "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?" (pode variar as palavras, mantendo a escolha entre as duas opções). É a ÚNICA pergunta desta mensagem: NÃO pergunte o nome da empresa agora. PROIBIDO texto institucional ("somos uma plataforma..."), "como posso te ajudar?", promessa de resultado e preço. Se o cliente já perguntou algo, responda curto na linha 1, depois do oi, e feche com essa mesma pergunta.`;
     }
     const respostas = respostasDoFormulario(form).map(([k, v]) => k + ': ' + v).join(' | ') || 'só o nome';
     const proxima = proximoCampo ? ' Assunto da pergunta: ' + proximoCampo.pergunta : '';
@@ -230,20 +231,24 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     // mas o cliente nunca ouvia que alguem ia assumir. Agora responde a duvida
     // E anuncia a passagem.
     const ehHandoff = !proximoCampo && leadData.qualificacaoCompleta;
+    // Abertura sem formulario: a pergunta e a do passo 1; a do funil (empresa)
+    // fica para a proxima mensagem, senao saem duas perguntas juntas.
+    const caminhoForm = leadData.formulario && leadData.formulario.caminho;
+    const aberturaSemInfo = isInicioConversa && caminhoForm !== 'completo' && caminhoForm !== 'parcial';
 
     return `CONTEXTO DESTA MENSAGEM (estado atual do atendimento — não é regra, é só o que já sabemos):
 - O cliente acabou de dizer: "${mensagemSanitizada}"
 ${leadData.analiseImagem ? '- O cliente ENVIOU UMA IMAGEM e você CONSEGUIU vê-la. Conteúdo: ' + leadData.analiseImagem + '\n  Comente de forma natural e útil o que viu (ex.: se for um print de conversa, reconheça do que se trata) e siga ajudando/qualificando. NUNCA diga que não consegue ver ou abrir imagens.' : ''}
-${isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo) : ''}
+${isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo, leadData.nomeDito ? leadData.nome : null) : ''}
 ${leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora ? '- O SISTEMA já ofereceu dois horários de reunião' + (leadData.ofertaTexto ? ' ("' + leadData.ofertaTexto + '")' : '') + ' e aguarda a escolha. Responda o que ele trouxe e feche perguntando qual dos dois fica melhor, repetindo só esses horários. Se ele pediu um horário que não está entre eles, diga que esse não está livre e repita os dois. NUNCA diga que a reunião está marcada: quem confirma é o sistema.' : ''}
 ${leadData.perguntarMotivoAgora ? '- O cliente disse que NÃO tem interesse. Faça UMA pergunta curta e gentil para entender o motivo, sem insistir na venda e sem oferecer reunião.' : ''}
 ${perguntou && !leadData.perguntarMotivoAgora
     ? '- O CLIENTE FEZ UMA PERGUNTA. Responda curto, ligado ao caso dele, usando o conhecimento do sistema.' +
-      (proximoCampo && !leadData.ofertaDeReuniaoEmSeguida && !leadData.aguardandoEscolhaSlot
+      (proximoCampo && !aberturaSemInfo && !leadData.ofertaDeReuniaoEmSeguida && !leadData.aguardandoEscolhaSlot
           ? ' Depois feche voltando à pergunta que ficou pendente, com outras palavras e ligada ao que ele perguntou. Assunto pendente: ' + proximoCampo.pergunta
           : '') +
       (ehHandoff ? '\n' + linhaPasso : '')
-    : (leadData.perguntarMotivoAgora || leadData.aguardandoEscolhaSlot ? '' : linhaPasso)}
+    : (leadData.perguntarMotivoAgora || leadData.aguardandoEscolhaSlot || aberturaSemInfo ? '' : linhaPasso)}
 - Dados já coletados (NÃO pergunte de novo): ${coletados}
 ${exp.aberto ? '' : `- Estamos FORA do horário do time (${HORARIO_DO_TIME}); ele volta ${exp.proximoExpediente}. Não precisa falar disso se o assunto não surgir, mas NUNCA diga que alguém do time entra, fala ou responde "agora", "já", "rapidinho" ou "em instantes".`}
 ${seg ?'- O cliente é do segmento ' + seg.nome + '. Se fizer sentido, conecte com: ' + seg.gancho : ''}
