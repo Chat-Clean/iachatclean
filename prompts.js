@@ -11,6 +11,7 @@
 const { SEGMENTOS, OBJECOES } = require('./data');
 const { estaEmExpediente } = require('./horario');
 const { extrairPergunta } = require('./src/domain/qualidade/analisadores');
+const { respostasDoFormulario } = require('./src/domain/atendimento/LeadDoFormulario');
 
 // Quantas perguntas recentes do bot entram no prompt como "ja feitas".
 const PERGUNTAS_RECENTES = 4;
@@ -147,6 +148,25 @@ Responda APENAS com JSON válido, sem comentários e sem crases. Inclua SÓ os c
 //  Rodapé DINÂMICO da resposta (turno do usuário; muda a cada msg)
 //  As regras/persona/conhecimento vêm do SYSTEM_SDR (role system).
 // -------------------------------------------------------------
+// -------------------------------------------------------------
+//  Abertura pelos tres caminhos do playbook (spec 0004). O formulario que o
+//  lead preencheu chega do Supabase antes da primeira mensagem; sem ele, a
+//  abertura generica de sempre (passo 1 do fluxo).
+// -------------------------------------------------------------
+function linhaAbertura(form, proximoCampo) {
+    const caminho = form && form.caminho;
+    if (caminho !== 'completo' && caminho !== 'parcial') {
+        return '- Esta é a PRIMEIRA mensagem: abra como no passo 1 (apresente o comercial da ChatClean e pergunte o nome da empresa). Se o cliente já perguntou algo, responda curto antes.';
+    }
+    const respostas = respostasDoFormulario(form).map(([k, v]) => k + ': ' + v).join(' | ') || 'só o nome';
+    const proxima = proximoCampo ? ' Assunto da pergunta: ' + proximoCampo.pergunta : '';
+    const regras = 'Fórmula, em no máximo 3 linhas: (1) reconheça, mostrando que leu (o nome dele, se houver, e uma ou duas respostas com as palavras dele); (2) uma frase ligando o caso dele ao que a ChatClean resolve; (3) uma pergunta fácil. NÃO se apresente com texto institucional, NÃO pergunte "como posso te ajudar?", NUNCA pergunte nada que já está no formulário, NÃO fale de preço.';
+    if (caminho === 'completo') {
+        return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O DIAGNÓSTICO inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo, normalmente quem decide.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+    }
+    return `- Esta é a PRIMEIRA mensagem, e o lead COMEÇOU O DIAGNÓSTICO e parou no meio (${form.origem}). O que ele já respondeu: ${respostas}. ${regras} Retome de onde ele parou e peça só a próxima informação que falta, uma só.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+}
+
 function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, leadData, expediente }) {
     const seg = leadData.segmentoKey && SEGMENTOS[leadData.segmentoKey];
     const objecaoAtiva = leadData.objecaoAtiva && OBJECOES[leadData.objecaoAtiva];
@@ -177,6 +197,7 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
         leadData.nome ? 'Nome: ' + leadData.nome : null,
         leadData.empresa ? 'Empresa: ' + leadData.empresa : null,
         leadData.segmento ? 'Segmento: ' + leadData.segmento : null,
+        leadData.equipe ? 'Equipe: ' + leadData.equipe : null,
         leadData.cidadeEstado ? 'Cidade/UF: ' + leadData.cidadeEstado : null,
         leadData.canais ? 'Canais: ' + leadData.canais : null,
         leadData.volume ? 'Volume: ' + leadData.volume : null,
@@ -210,7 +231,7 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     return `CONTEXTO DESTA MENSAGEM (estado atual do atendimento — não é regra, é só o que já sabemos):
 - O cliente acabou de dizer: "${mensagemSanitizada}"
 ${leadData.analiseImagem ? '- O cliente ENVIOU UMA IMAGEM e você CONSEGUIU vê-la. Conteúdo: ' + leadData.analiseImagem + '\n  Comente de forma natural e útil o que viu (ex.: se for um print de conversa, reconheça do que se trata) e siga ajudando/qualificando. NUNCA diga que não consegue ver ou abrir imagens.' : ''}
-${isInicioConversa ? '- Esta é a PRIMEIRA mensagem: abra como no passo 1 (apresente o comercial da ChatClean e pergunte o nome da empresa). Se o cliente já perguntou algo, responda curto antes.' : ''}
+${isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo) : ''}
 ${leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora ? '- O SISTEMA já ofereceu dois horários de reunião' + (leadData.ofertaTexto ? ' ("' + leadData.ofertaTexto + '")' : '') + ' e aguarda a escolha. Responda o que ele trouxe e feche perguntando qual dos dois fica melhor, repetindo só esses horários. Se ele pediu um horário que não está entre eles, diga que esse não está livre e repita os dois. NUNCA diga que a reunião está marcada: quem confirma é o sistema.' : ''}
 ${leadData.perguntarMotivoAgora ? '- O cliente disse que NÃO tem interesse. Faça UMA pergunta curta e gentil para entender o motivo, sem insistir na venda e sem oferecer reunião.' : ''}
 ${perguntou && !leadData.perguntarMotivoAgora
