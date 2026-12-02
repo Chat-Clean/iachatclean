@@ -137,6 +137,9 @@ const contatoPermitido = (numero) => telefone.contatoPermitido(numero, IA_ALLOWE
 // em vez de saírem pela Push API. Mensagens para outros números (EQUIPE_NUMERO)
 // continuam saindo normalmente por HTTP.
 const capturaCtx = new AsyncLocalStorage();
+// Espera antes de mandar pela Push API o resto de uma resposta quebrada, para a
+// primeira parte (que vai no corpo da requisicao) chegar antes.
+const PAUSA_ANTES_DO_RESTO_MS = 2000;
 
 async function ccPush(number, payloadExtra = {}) {
     // Resposta ao lead durante um turno síncrono: não sai por push, é devolvida
@@ -191,9 +194,20 @@ async function enviarMensagensQuebradas(chatId, textoCompleto) {
     const emCaptura = !!capturaCtx.getStore();
     // No modo sincrono as partes saiam juntas, no mesmo segundo, e o WhatsApp
     // as entregava fora de ordem (02/12: a frase do meio chegou antes do "Oi").
-    // Uma mensagem so, com as linhas, chega sempre na ordem escrita.
+    // Um bloco so ficou com cara de robo. Agora a primeira parte volta no corpo
+    // da requisicao e as outras saem pela Push API depois, uma de cada vez, com
+    // pausa de digitacao: baloes separados e sempre na ordem escrita.
     if (emCaptura) {
-        await enviarMensagem(chatId, partes.join('\n'));
+        await enviarMensagem(chatId, partes[0] || '');
+        const resto = partes.slice(1);
+        if (resto.length) {
+            capturaCtx.exit(() => setTimeout(async () => {
+                for (const parte of resto) {
+                    await new Promise(r => setTimeout(r, 1200 + parte.length * 25));
+                    await enviarMensagem(chatId, parte);
+                }
+            }, PAUSA_ANTES_DO_RESTO_MS));
+        }
         return;
     }
     for (const parte of partes) {

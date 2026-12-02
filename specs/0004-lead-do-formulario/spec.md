@@ -76,3 +76,8 @@ o de hoje.
 - A abertura soava como leitura de ficha ("Vi que na Kekka dev voces acabam perdendo clientes") e a
   pergunta ficou vaga ("sobre isso"). O prompt agora fixa a ordem (oi e o diagnostico, a ligacao com
   a ChatClean, a pergunta citando a empresa) e traz exemplos de tom.
+- Segundo teste (02/12): na ordem, mas num bloco so e ainda com cara de relatorio ("Vimos no seu
+  diagnostico...", sem o nome). Agora a primeira parte volta no corpo da requisicao e as outras saem
+  pela Push API depois, uma por vez, com pausa de digitacao (baloes separados, na ordem). A abertura
+  cumprimenta pelo primeiro nome do formulario ("Oi, Nome! Tudo bem?"), diz que e do comercial e viu o
+  diagnostico, e pergunta de forma natural; frases de ficha ficam proibidas no prompt.
