@@ -90,3 +90,12 @@ o de hoje.
 - E a unica pergunta da mensagem: a do funil (empresa) fica para a mensagem seguinte.
 - Nome so se o lead o disse (regra da spec 0003); nome do perfil nao entra.
 - CA-011 revisado, CA-016 e CA-017 novos; CA-005 da spec 0003 revisado.
+
+## Item 5 do plano e cargo da LP (02/12, aprovado pelo Felix)
+
+- Prompt: antes de cada pergunta, uma linha mostrando que entendeu, com as palavras do lead;
+  resposta curta basta, sem pedir mais detalhe (CA-021, CA-022).
+- A LP passou a perguntar o cargo e grava "Nao tenho empresa" como stage disqualified
+  (migracao 20261202_lp_forms_cargo_desqualificado.sql no lp-growth). `ia_lead_formulario` devolve
+  cargo e stage. Dono ou autonomo conta como "quem decide" respondido (CA-018); o cargo entra nas
+  respostas (CA-019); desqualificado abre como sem informacao (CA-020).
