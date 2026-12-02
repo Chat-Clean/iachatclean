@@ -81,3 +81,12 @@ o de hoje.
   pela Push API depois, uma por vez, com pausa de digitacao (baloes separados, na ordem). A abertura
   cumprimenta pelo primeiro nome do formulario ("Oi, Nome! Tudo bem?"), diz que e do comercial e viu o
   diagnostico, e pergunta de forma natural; frases de ficha ficam proibidas no prompt.
+
+## Item 3 do plano: abertura sem informacao (02/12, aprovado pelo Felix)
+
+- Lead sem formulario abre com duas linhas: "Oi! Tudo bem? Que bom que voce chamou" e "Pra eu nao te
+  mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, voce ou uma
+  equipe?". Sem apresentacao institucional.
+- E a unica pergunta da mensagem: a do funil (empresa) fica para a mensagem seguinte.
+- Nome so se o lead o disse (regra da spec 0003); nome do perfil nao entra.
+- CA-011 revisado, CA-016 e CA-017 novos; CA-005 da spec 0003 revisado.
