@@ -177,3 +177,36 @@ describe('consulta ao Supabase', () => {
         expect(aviso.mock.calls[0][0]).toMatch(/passou de 20ms/);
     });
 });
+
+describe('cargo e desqualificado (LP desde 02/12)', () => {
+    it('CA-018: dono ou autonomo responde quem decide e o funil pula a pergunta', () => {
+        for (const cargo of ['dono_socio', 'autonomo']) {
+            const lead = aplicarFormulario({}, lerFormulario({ ...COMPLETO, cargo }));
+            expect(lead.decisor).toBe('ele mesmo');
+            expect(determinarProximoCampo({ ...lead }).campo).toBe('urgencia');
+        }
+    });
+
+    it('CA-019: gestor e atendente seguem com a pergunta de quem decide, e o cargo aparece nas respostas', () => {
+        const form = lerFormulario({ ...COMPLETO, cargo: 'gestor' });
+        const lead = aplicarFormulario({}, form);
+        expect(lead.decisor).toBeUndefined();
+        expect(respostasDoFormulario(form)).toContainEqual(['Cargo', 'gerente ou coordenador']);
+        expect(abertura(lead, determinarProximoCampo({ ...lead }))).toMatch(/quem decide/);
+    });
+
+    it('CA-020: desqualificado na LP abre como sem informacao', () => {
+        expect(lerFormulario({ ...PARCIAL, stage: 'disqualified', cargo: 'sem_empresa' })).toEqual({ caminho: 'sem_info', desqualificado: true });
+    });
+});
+
+describe('uma pergunta por mensagem (item 5)', () => {
+    const { SYSTEM_SDR } = require('../../prompts.js');
+    it('CA-021: linha mostrando que entendeu antes de cada pergunta', () => {
+        expect(SYSTEM_SDR).toMatch(/Antes de cada pergunta, uma linha curta mostrando que entendeu/);
+    });
+    it('CA-022: resposta curta basta para seguir', () => {
+        expect(SYSTEM_SDR).toMatch(/Resposta curta é resposta/);
+        expect(SYSTEM_SDR).toMatch(/NUNCA peça para ele explicar melhor/);
+    });
+});

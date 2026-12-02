@@ -54,6 +54,16 @@ const DOR = {
     base_parada: 'tem uma base de contatos parada'
 };
 
+// Cargo (LP principal desde 02/12). Dono e autonomo respondem "quem decide".
+const CARGO = {
+    dono_socio: 'dono ou sócio',
+    gestor: 'gerente ou coordenador',
+    atendente_vendedor: 'atendente ou vendedor',
+    autonomo: 'autônomo, trabalha sozinho',
+    sem_empresa: null
+};
+const CARGO_QUE_DECIDE = ['dono_socio', 'autonomo'];
+
 function traduz(mapa, codigo) {
     if (codigo === null || codigo === undefined || codigo === '') return null;
     return Object.prototype.hasOwnProperty.call(mapa, codigo) ? mapa[codigo] : String(codigo);
@@ -94,11 +104,17 @@ function lerFormulario(dados) {
         };
     }
 
+    // Desqualificado na LP ("Nao tenho empresa"): nao ha diagnostico para
+    // retomar; a IA abre como lead sem informacao.
+    if (dados.stage === 'disqualified') return { caminho: 'sem_info', desqualificado: true };
+
     return {
         caminho: dados.completo ? 'completo' : 'parcial',
         origem: traduz(FUNIS, dados.funil) || 'LP da ChatClean',
         nome: nomeDoFormulario(dados.nome),
         empresa: texto(dados.empresa),
+        cargo: traduz(CARGO, dados.cargo),
+        decide: CARGO_QUE_DECIDE.includes(dados.cargo),
         equipe: traduz(ATENDENTES, dados.atendentes),
         volume: traduz(VOLUME, dados.volume),
         segmento: traduz(SEGMENTO, dados.segmento),
@@ -111,6 +127,7 @@ function respostasDoFormulario(form) {
     if (!form) return [];
     const itens = [
         form.empresa ? ['Empresa', form.empresa] : null,
+        form.cargo ? ['Cargo', form.cargo] : null,
         form.segmento ? ['Segmento', form.segmento] : null,
         form.equipe ? ['Equipe', form.equipe] : null,
         form.volume ? ['Volume', form.volume] : null,
@@ -134,6 +151,8 @@ function aplicarFormulario(leadData, form) {
     if (form.dor && !leadData.dor) leadData.dor = form.dor;
     if (form.volume && !leadData.volume) leadData.volume = form.volume;
     if (form.equipe && !leadData.equipe) leadData.equipe = form.equipe;
+    // Dono ou autonomo: "quem decide" ja esta respondido, o funil pula a pergunta.
+    if (form.decide && !leadData.decisor) leadData.decisor = 'ele mesmo';
     return leadData;
 }
 
