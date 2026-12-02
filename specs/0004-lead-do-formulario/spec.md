@@ -68,3 +68,11 @@ o de hoje.
 | Chave secreta no Easypanel | Mesma guarda das outras chaves; pode ser uma secret key so da IA, revogavel sem afetar o resto |
 | Lead de outro numero no formulario | So o WhatsApp exato (sem o 9o digito) casa |
 | Supabase lento | Prazo de 2,5 s e o turno segue |
+
+## Ajuste depois do primeiro teste real (02/12)
+
+- As tres linhas da abertura chegaram fora de ordem no WhatsApp: no modo sincrono as partes saiam
+  no mesmo segundo. A resposta passa a ir numa mensagem so, com as linhas (`enviarMensagensQuebradas`).
+- A abertura soava como leitura de ficha ("Vi que na Kekka dev voces acabam perdendo clientes") e a
+  pergunta ficou vaga ("sobre isso"). O prompt agora fixa a ordem (oi e o diagnostico, a ligacao com
+  a ChatClean, a pergunta citando a empresa) e traz exemplos de tom.
