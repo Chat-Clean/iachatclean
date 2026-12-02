@@ -203,6 +203,15 @@ async function enviarMensagensQuebradas(chatId, textoCompleto) {
 // Spec 0003: a nota registra so o que o lead disse. Montada em
 // src/domain/atendimento/NotaDoVendedor.js; o legado delega.
 const { montarNota } = require('./src/domain/atendimento/NotaDoVendedor');
+// Spec 0004: formulario que o lead preencheu antes de chamar (Supabase das LPs).
+// Sem SUPABASE_URL ou SUPABASE_IA_KEY, todo lead segue como "sem informacao".
+const { lerFormulario, aplicarFormulario } = require('./src/domain/atendimento/LeadDoFormulario');
+const { criarBuscaDeFormulario } = require('./src/infrastructure/supabase/formulario');
+const buscaFormulario = criarBuscaDeFormulario({
+    url: process.env.SUPABASE_URL,
+    chave: process.env.SUPABASE_IA_KEY,
+    aviso: (m) => console.warn('📋 ' + m)
+});
 function montarResumo(leadData, chatId, opcoes = {}) {
     return montarNota(leadData, chatId, { ...opcoes, departamento: opcoes.departamento || DEPARTAMENTOS.comercial });
 }
@@ -753,6 +762,12 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         if (contactId && !leadData.contactId) leadData.contactId = contactId; // p/ criar oportunidade no CRM ao agendar
         // Primeiro toque vindo de anúncio: a mensagem pré-pronta identifica a campanha.
         if (anuncio && !leadData.origemAnuncio) leadData.origemAnuncio = { ...anuncio, em: new Date().toISOString() };
+        // Spec 0004: antes da primeira mensagem, le o formulario do lead e escolhe
+        // o caminho (completo, parcial, sem informacao). Falha vira sem informacao.
+        if (leadData.conversationHistory.length === 0 && !leadData.formulario) {
+            aplicarFormulario(leadData, lerFormulario(await buscaFormulario.buscar(chatId)));
+            if (leadData.formulario.caminho !== 'sem_info') console.log(`📋 ${chatId}: formulario ${leadData.formulario.caminho} (${leadData.formulario.origem}).`);
+        }
         leadData.ultimaInteracao = Date.now(); // marca esta interação
         leadData.followUpDueAt = null; // nova mensagem cancela reativação pendente
         // Resposta em segundos depois da nossa: sinal de robo do outro lado.

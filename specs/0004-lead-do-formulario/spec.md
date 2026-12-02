@@ -1,0 +1,70 @@
+# SPEC 0004 - Ler o lead antes de falar (playbook do agente comercial, dezembro de 2026)
+
+## Problema
+
+O playbook da ORB (dezembro de 2026, secao 01) manda a IA conferir o que ja sabe do lead antes da
+primeira mensagem e escolher um de tres caminhos: completo, parcial ou sem informacao. Hoje todo
+lead recebe a abertura generica e quem ja respondeu o diagnostico da LP ouve a pergunta da empresa
+de novo (divida D-13, deixada fora da spec 0003 por falta da fonte).
+
+A fonte agora existe: as LPs gravam cada etapa do formulario em `lp_forms_leads` (com empresa e
+funil desde 01/12, DEV-214/DEV-223) e o formulario nativo da Meta grava em `ig_forms_leads`, no
+Supabase das LPs.
+
+## Decisoes
+
+| Assunto | Decisao |
+|---|---|
+| Acesso | Funcao `ia_lead_formulario(p_whatsapp)` no Supabase (migracao no repo `Chat-Clean/lp-growth`, `20261202_ia_lead_formulario.sql`). `security definer`, execucao so para `service_role`: a chave anon, que esta no site, nao consulta telefone de ninguem |
+| O que volta | Origem (funil ou formulario da Meta), se completou, nome, empresa, equipe, volume, segmento e dor. Nada de e-mail, rastreio de anuncio ou controle da automacao |
+| Janela | Formulario com atividade nos ultimos 30 dias. Mais antigo, o lead e "sem informacao" (decisao do Felix, 02/12) |
+| Numero | Comparacao ignora o 9o digito (DDD 84, 87, 92 chegam sem o 9) |
+| Dois formularios | Vale o mais recente |
+| Quando consulta | Na primeira mensagem do atendimento (historico vazio), uma vez. Prazo de 2,5 s; erro, demora ou falta de configuracao viram "sem informacao", sem derrubar o turno |
+| Completo | A abertura reconhece (nome e uma ou duas respostas), conecta com o que a ChatClean resolve e faz a proxima pergunta do funil, normalmente quem decide. A empresa do formulario conta como respondida |
+| Parcial | Reconhece o que ele respondeu e pede so a proxima informacao que falta |
+| Sem informacao | Abertura generica da spec 0003, sem mudanca (a troca da pergunta de abertura e o item 3 do plano, fora desta spec) |
+| Nome | O nome do formulario conta como nome dito pelo lead; nome com numero e descartado |
+| Nota | Linha "Formulario: <origem>, completo/parou no meio - respostas" |
+
+## Criterios de aceite
+
+Todos em `test/unidade/lead-do-formulario.test.js`.
+
+| ID | Criterio |
+|---|---|
+| CA-001 | Completo traduz os codigos da LP para o texto que o lead escolheu |
+| CA-002 | Parcial vira caminho parcial e guarda a origem |
+| CA-003 | Sem dado vira sem informacao |
+| CA-004 | Formulario da Meta e sempre completo e usa as respostas livres |
+| CA-005 | Segmento "Outro" conta como nao respondido; nome com numero e descartado |
+| CA-006 | Aplicar nao sobrescreve o que o lead disse na conversa |
+| CA-007 | Com a empresa do formulario, o funil vai direto para quem decide |
+| CA-008 | Sem informacao so marca o caminho |
+| CA-009 | Abertura do completo usa as respostas e vai para quem decide, sem pedir a empresa |
+| CA-010 | Abertura do parcial retoma e pede so o que falta |
+| CA-011 | Sem informacao mantem a abertura generica |
+| CA-012 | O caminho so muda a primeira mensagem; as respostas seguem em "dados ja coletados" |
+| CA-013 | A nota diz de onde o lead veio e o que respondeu |
+| CA-014 | A consulta chama a funcao com a chave secreta e o telefone |
+| CA-015 | Sem configuracao, erro, resposta nula ou demora: null, sem derrubar o atendimento |
+
+## Fora de escopo
+
+- Funil de 4 etapas do playbook (contexto, dor, decisao, momento) e a nova pergunta da abertura
+  sem informacao: itens 3 e 6 do plano. Ate la o parcial pede o que falta dentro do funil atual
+  (empresa, quem decide, quando).
+- Leads de fim de semana e cadencia.
+
+## Configuracao
+
+`SUPABASE_URL` e `SUPABASE_IA_KEY` no Easypanel (ver `.env.example`). Sem elas o comportamento e
+o de hoje.
+
+## Riscos
+
+| Risco | Mitigacao |
+|---|---|
+| Chave secreta no Easypanel | Mesma guarda das outras chaves; pode ser uma secret key so da IA, revogavel sem afetar o resto |
+| Lead de outro numero no formulario | So o WhatsApp exato (sem o 9o digito) casa |
+| Supabase lento | Prazo de 2,5 s e o turno segue |
