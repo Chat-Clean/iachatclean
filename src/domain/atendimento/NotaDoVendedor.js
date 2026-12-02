@@ -8,7 +8,20 @@
 //
 //  Modulo puro. Reusado na nota do ticket, no WhatsApp da equipe e na
 //  descricao do evento no Google Calendar.
+//
+//  Spec 0004: quando o lead veio de formulario, a nota diz de onde e o que ele
+//  respondeu la. E fala do lead, entao entra.
 // =============================================================
+
+const { respostasDoFormulario } = require('./LeadDoFormulario');
+
+function linhaFormulario(form) {
+    if (!form || (form.caminho !== 'completo' && form.caminho !== 'parcial')) return null;
+    const respostas = respostasDoFormulario(form)
+        .filter(([k]) => k !== 'Empresa') // a empresa ja tem linha propria
+        .map(([k, v]) => k + ': ' + v).join(' | ');
+    return `Formulário: ${form.origem}, ${form.caminho === 'completo' ? 'completo' : 'parou no meio'}` + (respostas ? ` — ${respostas}` : '');
+}
 
 function montarNota(leadData, chatId, opcoes = {}) {
     const contato = leadData.nome || leadData.nomeContato || 'Lead';
@@ -22,6 +35,7 @@ function montarNota(leadData, chatId, opcoes = {}) {
         `Dúvida principal: ${leadData.duvidaPrincipal || leadData.dor || 'Não informado'}`,
         leadData.reuniaoAgendada ? `📅 Horário marcado: ${leadData.reuniaoAgendada.label}` : null,
         !leadData.reuniaoAgendada && leadData.horarioPreferido ? `Horário que o lead sugeriu: ${leadData.horarioPreferido}` : null,
+        linhaFormulario(leadData.formulario),
         leadData.origemAnuncio
             ? `Origem: anúncio — "${leadData.origemAnuncio.mensagem || 'mensagem não identificada'}"` +
               (leadData.origemAnuncio.link ? ` (${leadData.origemAnuncio.link})` : '')
