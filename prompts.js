@@ -160,9 +160,9 @@ function linhaAbertura(form, proximoCampo) {
     }
     const respostas = respostasDoFormulario(form).map(([k, v]) => k + ': ' + v).join(' | ') || 'só o nome';
     const proxima = proximoCampo ? ' Assunto da pergunta: ' + proximoCampo.pergunta : '';
-    const regras = 'Fórmula, em no máximo 3 linhas: (1) reconheça, mostrando que leu (o nome dele, se houver, e uma ou duas respostas com as palavras dele); (2) uma frase ligando o caso dele ao que a ChatClean resolve; (3) uma pergunta fácil. NÃO se apresente com texto institucional, NÃO pergunte "como posso te ajudar?", NUNCA pergunte nada que já está no formulário, NÃO fale de preço.';
+    const regras = 'Escreva 3 linhas curtas, NESTA ORDEM: (1) "Oi, <primeiro nome>!" (sem nome, só "Oi!") e que viu o diagnóstico que ele fez, citando UMA resposta com naturalidade, como quem conversa e não como quem lê uma ficha (ex.: "vi aqui no seu diagnóstico que hoje o que mais pesa é perder cliente por falta de organização"); (2) uma frase ligando esse caso ao que a ChatClean resolve, concreta e sem jargão; (3) uma pergunta fácil e específica, com o nome da empresa escrito como ele escreveu, nunca vaga como "sobre isso". NÃO se apresente com texto institucional, NÃO pergunte "como posso te ajudar?", NUNCA pergunte nada que já está no formulário, NÃO fale de preço.';
     if (caminho === 'completo') {
-        return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O DIAGNÓSTICO inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo, normalmente quem decide.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+        return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O DIAGNÓSTICO inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo, normalmente quem decide (ex.: "Na <empresa>, a escolha de uma ferramenta assim fica com você ou passa por mais alguém?").${proxima} Se o cliente já perguntou algo, responda curto antes.`;
     }
     return `- Esta é a PRIMEIRA mensagem, e o lead COMEÇOU O DIAGNÓSTICO e parou no meio (${form.origem}). O que ele já respondeu: ${respostas}. ${regras} Retome de onde ele parou e peça só a próxima informação que falta, uma só.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
 }

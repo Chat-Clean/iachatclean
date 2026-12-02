@@ -189,6 +189,13 @@ async function enviarMensagensQuebradas(chatId, textoCompleto) {
     }
     const partes = String(textoCompleto).split('\n').filter(p => p.trim());
     const emCaptura = !!capturaCtx.getStore();
+    // No modo sincrono as partes saiam juntas, no mesmo segundo, e o WhatsApp
+    // as entregava fora de ordem (02/12: a frase do meio chegou antes do "Oi").
+    // Uma mensagem so, com as linhas, chega sempre na ordem escrita.
+    if (emCaptura) {
+        await enviarMensagem(chatId, partes.join('\n'));
+        return;
+    }
     for (const parte of partes) {
         // No modo síncrono não faz sentido simular digitação: o fluxo está
         // esperando a resposta e o delay só aumentaria o tempo da requisição.
