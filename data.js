@@ -51,15 +51,20 @@ const SEGMENTOS = {
 //  O bot conhece isto para responder com segurança, mas NUNCA abre valores:
 //  qualifica a dor e encaminha para o especialista fechar.
 // -------------------------------------------------------------
+// Playbook do agente comercial (ORB, dez/2026, secao 04): resposta curta,
+// ligada ao caso do lead. Preco, material e sem tempo disparam o convite: o
+// prompt avisa (ofertaDeReuniaoEmSeguida) para a resposta nao fechar com pergunta.
 const OBJECOES = {
-    preco: 'Nunca informar valores. Qualificar a dor primeiro. Ancorar no custo de um lead perdido por semana: "Quanto vale pra você cada cliente que fica sem resposta? A ferramenta costuma se pagar nisso. Um especialista te passa uma proposta sob medida."',
-    concorrente_barato: 'ChatClean é omnichannel + IA (GPT-4o) com atendimento humanizado, não só um chatbot de fluxo fixo. O barato que não converte sai caro.',
-    ia_robotica: 'Os bots seguem um padrão humano: respostas curtas, tom de WhatsApp, no máximo 1 emoji, e transferem pro atendente a qualquer momento.',
-    publico_mais_velho: 'Existe fallback humanizado e transferência pro humano. O bot resolve o repetitivo (horário, endereço, agendamento) e a pessoa entra no que importa.',
-    sem_tempo: 'O onboarding é guiado e feito junto com o cliente (Onboarding, Configurações, Treinamento). Ninguém fica sozinho.',
-    ja_tenho_whatsapp: 'O ChatClean não substitui o WhatsApp, ele potencializa: centraliza WhatsApp + Instagram, distribui por departamento, coloca IA e dá relatório. O WhatsApp Business puro não faz isso.',
-    medo_de_nao_funcionar: 'Há casos no mesmo segmento do cliente. Começa pequeno, mede tempo de resposta e conversão, e ajusta.',
-    preciso_pensar: 'Faz sentido. Ofereça deixar um resumo do que foi conversado e marcar 15 min com o especialista (ou com o sócio) pra ver a IA respondendo ao vivo.'
+    preco: 'Nunca passar valor, faixa ou "a partir de". Diga que o valor depende de quantas pessoas atendem e do que ele quer automatizar, e que o especialista monta a proposta certa pro caso dele.',
+    quer_material: 'Diga que melhor que material genérico é ver no caso dele, numa conversa rápida com o especialista. Não prometa enviar material.',
+    sem_tempo: 'Diga "Tranquilo, é uma conversa rápida" e que dá pra escolher um horário cedo ou no fim do dia.',
+    ja_usa_outra: 'Reconheça sem falar mal da outra ferramenta e pergunte o que ela ainda não resolve pra eles.',
+    preciso_pensar: 'Diga "Claro" e pergunte se ficou alguma dúvida que você possa tirar agora. Uma tentativa só.',
+    concorrente_barato: 'A ChatClean junta atendimento multicanal, CRM e IA com suporte humano dedicado, não é só um chatbot de fluxo fixo. Não cite preço.',
+    ia_robotica: 'A IA conversa no tom do WhatsApp, com respostas curtas, e passa para uma pessoa do time a qualquer momento.',
+    publico_mais_velho: 'Quem prefere falar com gente é passado para uma pessoa do time. A automação cuida do repetitivo (horário, endereço, agendamento).',
+    ja_tenho_whatsapp: 'A ChatClean não substitui o WhatsApp, ela potencializa: API Oficial com vários atendentes no mesmo número, distribuição por setor, IA e relatório. O WhatsApp Business comum não faz isso.',
+    medo_de_nao_funcionar: 'Dá pra começar pequeno, medir tempo de resposta e conversão, e ajustar. O especialista mostra casos do mesmo ramo na reunião.'
 };
 
 // -------------------------------------------------------------

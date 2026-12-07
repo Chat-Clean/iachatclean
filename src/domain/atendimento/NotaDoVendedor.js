@@ -1,10 +1,10 @@
 // =============================================================
-//  NOTA PARA O VENDEDOR (spec 0003, secao 08)
+//  NOTA PARA O VENDEDOR (spec 0003, secao 08; spec 0005)
 //
-//  Registra SO o que o lead disse: empresa, quem decide, quando quer comecar,
-//  a duvida principal e o horario marcado. Nada deduzido: o segmento tirado do
-//  nome da empresa, canais, volume e cidade sairam da nota. O nome do perfil do
-//  WhatsApp entra so para identificar o contato.
+//  Registra SO o que o lead disse: empresa, ramo e quem atende (etapa de
+//  contexto), dor principal, quem decide, quando quer comecar, a duvida
+//  principal e o horario marcado. Canais, volume e cidade ficam fora. O nome
+//  do perfil do WhatsApp entra so para identificar o contato.
 //
 //  Modulo puro. Reusado na nota do ticket, no WhatsApp da equipe e na
 //  descricao do evento no Google Calendar.
@@ -30,9 +30,12 @@ function montarNota(leadData, chatId, opcoes = {}) {
         '',
         `Contato: ${contato} (${chatId})`,
         `Empresa: ${leadData.empresa || 'Não informado'}`,
+        leadData.segmento ? `Ramo: ${leadData.segmento}` : null,
+        leadData.equipe ? `Quem atende o WhatsApp: ${leadData.equipe}` : null,
+        `Dor principal: ${leadData.dor || 'Não informado'}`,
         `Quem decide: ${leadData.decisor || 'Não informado'}`,
         `Quando quer começar: ${leadData.urgencia || 'Não informado'}`,
-        `Dúvida principal: ${leadData.duvidaPrincipal || leadData.dor || 'Não informado'}`,
+        `Dúvida principal: ${leadData.duvidaPrincipal || 'Não informado'}`,
         leadData.reuniaoAgendada ? `📅 Horário marcado: ${leadData.reuniaoAgendada.label}` : null,
         !leadData.reuniaoAgendada && leadData.horarioPreferido ? `Horário que o lead sugeriu: ${leadData.horarioPreferido}` : null,
         linhaFormulario(leadData.formulario),

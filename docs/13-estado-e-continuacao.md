@@ -45,6 +45,13 @@ O legado **delega** para os módulos novos; `calendar.js` delega a grade para o 
 declarada: o log de descarte agora nomeia o motivo em vez de dizer sempre "payload não
 reconhecido".
 
+## War room de Growth (dez/2026)
+
+Frente IA, 18 itens do playbook da ORB. Itens 1 a 5 na spec 0004; itens 6 a 16 na spec 0005
+(quatro etapas, limite de 4 perguntas, atalho, objecoes, checklist). Item 17 (fim de semana): a
+IA ja responde 24h; o que falta e o fluxo da plataforma mandar essas mensagens para ela. Item 18:
+teste real com conversas antes de virar a chave.
+
 ## Próximo passo
 
 **Decisao pendente do negocio:** promover `MODELO_RESPOSTA=gpt-4.1-mini` em producao. Medido em 5

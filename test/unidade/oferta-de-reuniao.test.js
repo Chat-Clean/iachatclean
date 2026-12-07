@@ -23,8 +23,26 @@ describe('pediuReuniaoAgora (CA-001)', () => {
 });
 
 describe('deveOferecerReuniao', () => {
-    it('CA-002: interesse demonstrado oferece a reuniao no meio da qualificacao', () => {
-        expect(deveOferecerReuniao({ demonstrouInteresse: true }, {})).toBe(true);
+    // Spec 0005 (item 7 do war room): 25 das 48 reunioes foram marcadas sem
+    // qualificar. "Gostei" ou "tenho interesse" sozinhos nao oferecem mais.
+    it('interesse sozinho nao oferece a reuniao no meio da qualificacao', () => {
+        expect(deveOferecerReuniao({ demonstrouInteresse: true }, {})).toBe(false);
+        expect(deveOferecerReuniao({}, { demonstrouInteresse: true })).toBe(false);
+    });
+
+    // Spec 0005 (item 8): atalho para o convite.
+    it('atalho: preco, demonstracao, como funciona, pressa, material e sem tempo oferecem', () => {
+        expect(deveOferecerReuniao({}, { atalhoConvite: true })).toBe(true);
+        expect(deveOferecerReuniao({}, { objecao: 'preco' })).toBe(true);
+        expect(deveOferecerReuniao({}, { duvidaParaEspecialista: true })).toBe(true);
+        expect(deveOferecerReuniao({}, { objecao: 'quer_material' })).toBe(true);
+        expect(deveOferecerReuniao({}, { objecao: 'sem_tempo' })).toBe(true);
+        expect(deveOferecerReuniao({}, { objecao: 'preciso_pensar' })).toBe(false);
+        expect(deveOferecerReuniao({}, { objecao: 'ja_usa_outra' })).toBe(false);
+    });
+
+    it('recusou a reuniao: atalho nao reoferece', () => {
+        expect(deveOferecerReuniao({ recusouReuniao: true }, { atalhoConvite: true })).toBe(false);
     });
 
     it('reuniao ja oferecida e aguardando escolha nao reoferece', () => {
@@ -50,13 +68,16 @@ describe('deveOferecerReuniao', () => {
 
 // CA-003: "tenho interesse, como faco pra contratar?" -> responde e oferece no MESMO turno.
 describe('ofertaDepoisDaResposta (CA-003)', () => {
-    it('interesse com pergunta: a agenda vai depois da resposta', () => {
-        expect(ofertaDepoisDaResposta({ demonstrouInteresse: true }, { perguntou: true })).toBe(true);
+    it('atalho com pergunta ("como faco pra contratar?"): a agenda vai depois da resposta', () => {
+        expect(ofertaDepoisDaResposta({}, { atalhoConvite: true, perguntou: true })).toBe(true);
     });
 
-    it('interesse sem pergunta: a agenda sai direto, nao depois', () => {
-        expect(ofertaDepoisDaResposta({ demonstrouInteresse: true }, { perguntou: false })).toBe(false);
-        expect(deveOferecerReuniao({ demonstrouInteresse: true }, { perguntou: false })).toBe(true);
+    it('objecao que pede convite: responde e a agenda vai depois', () => {
+        expect(ofertaDepoisDaResposta({}, { objecao: 'quer_material' })).toBe(true);
+    });
+
+    it('interesse sozinho com pergunta: responde, sem agenda', () => {
+        expect(ofertaDepoisDaResposta({ demonstrouInteresse: true }, { perguntou: true })).toBe(false);
     });
 
     it('pedido explicito: agenda direto, sem resposta antes', () => {

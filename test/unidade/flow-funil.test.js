@@ -6,7 +6,9 @@ const flow = require('../../flow.js');
 
 const leadCompletoMenos = (faltando) => {
     const lead = {
-        empresa: 'Silva & Filhos',
+        equipe: '3 pessoas',
+        segmento: 'clínica',
+        dor: 'demora pra responder',
         decisor: 'ele mesmo',
         urgencia: 'agora'
     };
@@ -15,29 +17,56 @@ const leadCompletoMenos = (faltando) => {
 };
 
 describe('ordem do funil', () => {
-    // Spec 0003, CA-006: tres perguntas, nesta ordem.
-    it('CA-006: pede a empresa, depois quem decide, depois quando quer comecar', () => {
-        expect(flow.CAMPOS).toEqual(['empresa', 'decisor', 'urgencia']);
-        expect(flow.determinarProximoCampo({}).campo).toBe('empresa');
-        expect(flow.determinarProximoCampo({ empresa: 'Silva & Filhos' }).campo).toBe('decisor');
-        expect(flow.determinarProximoCampo({ empresa: 'Silva & Filhos', decisor: 'ele mesmo' }).campo).toBe('urgencia');
+    // Spec 0005 (playbook secao 03): contexto (quem atende e ramo), dor,
+    // decisao e momento, nesta ordem.
+    it('pede quem atende, o ramo, a dor, quem decide e quando quer comecar', () => {
+        expect(flow.CAMPOS).toEqual(['equipe', 'segmento', 'dor', 'decisor', 'urgencia']);
+        expect(flow.determinarProximoCampo({}).campo).toBe('equipe');
+        expect(flow.determinarProximoCampo({ equipe: 'x' }).campo).toBe('segmento');
+        expect(flow.determinarProximoCampo({ equipe: 'x', segmento: 'y' }).campo).toBe('dor');
+        expect(flow.determinarProximoCampo({ equipe: 'x', segmento: 'y', dor: 'z' }).campo).toBe('decisor');
+        expect(flow.determinarProximoCampo({ equipe: 'x', segmento: 'y', dor: 'z', decisor: 'w' }).campo).toBe('urgencia');
     });
 
-    it('nao pergunta nome, segmento, dor, cidade, canais, volume nem objetivo', () => {
+    it('nao pergunta nome, nome da empresa, cidade, canais, volume nem objetivo', () => {
         const perguntados = flow.CAMPOS;
-        for (const campo of ['nome', 'segmento', 'dor', 'cidadeEstado', 'canais', 'volume', 'objetivo']) {
+        for (const campo of ['nome', 'empresa', 'cidadeEstado', 'canais', 'volume', 'objetivo']) {
             expect(perguntados).not.toContain(campo);
         }
     });
 
     it('mas ainda CAPTURA esses campos quando o cliente fala por conta propria', () => {
-        const lead = {};
+        const lead = { equipe: 'só ele' };
         flow.aplicarCampos(lead, { nome: 'Joao', empresa: 'Padaria Pao Quente', cidadeEstado: 'Natal-RN' });
         expect(lead.empresa).toBe('Padaria Pao Quente');
         expect(lead.cidadeEstado).toBe('Natal-RN');
         expect(lead.nome).toBe('Joao');
-        // Nada disso gera pergunta nova: o proximo campo e quem decide.
-        expect(flow.determinarProximoCampo(lead).campo).toBe('decisor');
+        // A padaria entrega o ramo: o proximo campo e a dor.
+        expect(flow.determinarProximoCampo(lead).campo).toBe('dor');
+    });
+
+    it('lead completo do formulario comeca na decisao', () => {
+        expect(flow.determinarProximoCampo({ equipe: '2 a 5', segmento: 'clínica', dor: 'demora' }).campo).toBe('decisor');
+    });
+
+    // Playbook: no maximo 4 perguntas antes do convite.
+    it('depois de 4 perguntas, a qualificacao vale como completa e vem o convite', () => {
+        const lead = {};
+        for (const campo of ['equipe', 'segmento', 'dor', 'decisor']) {
+            expect(flow.determinarProximoCampo(lead).campo).toBe(campo);
+            flow.registrarTentativa(lead, campo);
+            lead[campo] = 'respondido';
+        }
+        expect(flow.perguntasFeitas(lead)).toBe(4);
+        expect(flow.determinarProximoCampo(lead)).toBe(null);
+        expect(lead.qualificacaoCompleta).toBe(true);
+    });
+
+    it('so conta o que foi perguntado: campo respondido de graca nao gasta pergunta', () => {
+        const lead = { equipe: 'x', segmento: 'y' };
+        flow.registrarTentativa(lead, 'dor');
+        flow.registrarTentativa(lead, 'decisor');
+        expect(flow.determinarProximoCampo(lead).campo).toBe('dor');
     });
 
     it('marca a qualificacao completa quando tudo foi coletado', () => {
@@ -54,14 +83,14 @@ describe('campo recusado nao trava o funil', () => {
     it('insiste no campo ate o limite e depois segue em frente', () => {
         const lead = {};
 
-        expect(flow.determinarProximoCampo(lead).campo).toBe('empresa');
-        flow.registrarTentativa(lead, 'empresa');
+        expect(flow.determinarProximoCampo(lead).campo).toBe('equipe');
+        flow.registrarTentativa(lead, 'equipe');
 
-        expect(flow.determinarProximoCampo(lead).campo).toBe('empresa');
-        flow.registrarTentativa(lead, 'empresa');
+        expect(flow.determinarProximoCampo(lead).campo).toBe('equipe');
+        flow.registrarTentativa(lead, 'equipe');
 
         // Insistiu duas vezes: desiste e vai para o proximo.
-        expect(flow.determinarProximoCampo(lead).campo).toBe('decisor');
+        expect(flow.determinarProximoCampo(lead).campo).toBe('segmento');
     });
 
     it('completa a qualificacao mesmo com um campo recusado', () => {
@@ -88,7 +117,7 @@ describe('campo recusado nao trava o funil', () => {
     });
 
     it('respeita um limite customizado', () => {
-        const lead = { empresa: 'z' };
+        const lead = { equipe: 'x', segmento: 'y', dor: 'z' };
         flow.registrarTentativa(lead, 'decisor');
         expect(flow.determinarProximoCampo(lead, { maxTentativas: 1 }).campo).toBe('urgencia');
         expect(flow.determinarProximoCampo(lead, { maxTentativas: 5 }).campo).toBe('decisor');
