@@ -4,22 +4,34 @@
 //  (test-chat.js) para não haver drift. Sem I/O, sem OpenAI.
 // =============================================================
 
-// Ordem oficial do fluxo (spec 0003): tres perguntas, nesta ordem. Empresa,
-// quem decide e quando quer comecar. Nome, segmento e dor deixaram de ser
-// perguntados a pedido do negocio; seguem capturados quando o lead fala.
-const CAMPOS = ['empresa', 'decisor', 'urgencia'];
+// Ordem oficial do fluxo (spec 0005, playbook dez/2026 secao 03): quatro
+// etapas, nesta ordem. Contexto (quem atende o WhatsApp e o ramo), dor,
+// decisao e momento. O nome da empresa deixou de ser perguntado: entra quando
+// o lead fala ou vem do formulario.
+const CAMPOS = ['equipe', 'segmento', 'dor', 'decisor', 'urgencia'];
+
+// No maximo 4 perguntas antes do convite (playbook). Contando a da abertura.
+// Atingido o limite, a qualificacao vale como completa e a reuniao e oferecida.
+const MAX_PERGUNTAS = 4;
 
 // Nunca PERGUNTADOS, mas capturados quando o cliente fala por conta propria:
 // alimentam o gancho de case, a nota da equipe e o nome usado na conversa.
-const CAMPOS_SO_CAPTURA = ['nome', 'segmento', 'dor', 'duvidaPrincipal', 'objetivo', 'cidadeEstado', 'canais', 'volume'];
+const CAMPOS_SO_CAPTURA = ['nome', 'empresa', 'duvidaPrincipal', 'objetivo', 'cidadeEstado', 'canais', 'volume'];
 
 const CAMPOS_APLICAVEIS = [...CAMPOS, ...CAMPOS_SO_CAPTURA];
 
 const PERGUNTAS = {
-    empresa:  'Pergunte o nome da empresa dele. Se ele já disse que trabalha por conta própria, isso responde.',
-    decisor:  'Pergunte quem decide isso com ele (se decide sozinho ou com mais alguém).',
-    urgencia: 'Pergunte quando ele quer começar.'
+    equipe:   'Pergunte quem responde o WhatsApp da empresa hoje: ele sozinho ou uma equipe (e quantas pessoas).',
+    segmento: 'Pergunte o ramo da empresa ("Qual é o ramo da empresa?"). Se o nome da empresa ou o ofício já entrega o ramo, não pergunte.',
+    dor:      'Pergunte o que mais pesa hoje no atendimento, com duas opções fáceis (ex.: "a demora pra responder ou cliente que some sem resposta?").',
+    decisor:  'Pergunte quem decide isso ("Quem decide isso aí, você ou mais alguém?"). Se ele trabalha sozinho, já está respondido.',
+    urgencia: 'Pergunte se é pra resolver agora ou pros próximos meses.'
 };
+
+// Quantas perguntas do funil o bot ja fez neste atendimento.
+function perguntasFeitas(leadData) {
+    return Object.values(leadData.tentativas || {}).reduce((s, n) => s + n, 0);
+}
 
 // Quantas vezes o bot insiste num campo antes de desistir dele.
 // Antes disto o funil TRAVAVA: o lead que se recusasse a informar a empresa
@@ -54,6 +66,11 @@ function camposDesistidos(leadData, max = MAX_TENTATIVAS) {
 // Um campo já insistido MAX_TENTATIVAS vezes é pulado — o funil segue em frente.
 function determinarProximoCampo(leadData, opcoes = {}) {
     const max = opcoes.maxTentativas || MAX_TENTATIVAS;
+    const limite = opcoes.maxPerguntas || MAX_PERGUNTAS;
+    if (perguntasFeitas(leadData) >= limite) {
+        leadData.qualificacaoCompleta = true;
+        return null;
+    }
     for (const campo of CAMPOS) {
         if (leadData[campo]) continue;
         if (campoDesistido(leadData, campo, max)) continue;
@@ -81,6 +98,14 @@ function aplicarCampos(leadData, extraido) {
     if (leadData.empresa && !leadData.segmento) {
         const inferido = inferirSegmentoDaEmpresa(leadData.empresa);
         if (inferido) leadData.segmento = inferido;
+    }
+    // Autonomo: o oficio e o ramo, e ele mesmo atende e decide. "Sou instrutor
+    // de transito, trabalho sozinho" responde tres etapas de uma vez.
+    const oficio = /^aut[oô]nom[oa]\s*\(([^)]+)\)/i.exec(String(leadData.empresa || ''));
+    if (oficio) {
+        if (!leadData.segmento) leadData.segmento = oficio[1].trim();
+        if (!leadData.equipe) leadData.equipe = 'só ele atende';
+        if (!leadData.decisor) leadData.decisor = 'ele mesmo';
     }
 }
 
@@ -158,21 +183,37 @@ function pedeEspecialista(extraido) {
     return Boolean(extraido && (extraido.duvidaParaEspecialista || extraido.objecao === 'preco'));
 }
 
+// Objecoes que o playbook responde com o convite (secao 04): "me manda um
+// material" e "agora nao tenho tempo" fecham com dois horarios.
+const OBJECOES_COM_CONVITE = ['quer_material', 'sem_tempo'];
+
+// Atalho para o convite (spec 0005, playbook secao 03): o lead perguntou preco,
+// pediu demonstracao, quis saber como funciona ou disse que tem pressa. Pula as
+// etapas que faltam. "Gostei" ou "tenho interesse" sozinhos NAO sao atalho:
+// 25 das 48 reunioes do diagnostico foram marcadas sem qualificar.
+function atalhoParaConvite(extraido) {
+    return Boolean(extraido && (
+        extraido.atalhoConvite ||
+        pedeEspecialista(extraido) ||
+        OBJECOES_COM_CONVITE.includes(extraido.objecao)
+    ));
+}
+
 function deveOferecerReuniao(leadData, extraido) {
     if (leadData.reuniaoAgendada || leadData.aguardandoEscolhaSlot) return false;
     if (extraido && extraido.querAgendar) return true;
     if (leadData.qualificacaoCompleta) return true;
     if (leadData.recusouReuniao) return false;
-    return Boolean(leadData.demonstrouInteresse || pedeEspecialista(extraido));
+    return atalhoParaConvite(extraido);
 }
 
-// O lead perguntou algo junto ("tenho interesse, quanto custa?"): a duvida e
-// respondida primeiro e a agenda vai logo depois, no mesmo turno. So o pedido
-// explicito de reuniao recebe a agenda direto, sem resposta antes.
+// O lead perguntou algo junto ("quanto custa?", "me manda um material"): a
+// duvida e respondida primeiro e a agenda vai logo depois, no mesmo turno. So o
+// pedido explicito de reuniao recebe a agenda direto, sem resposta antes.
 function ofertaDepoisDaResposta(leadData, extraido) {
     if (!deveOferecerReuniao(leadData, extraido)) return false;
     if (extraido && extraido.querAgendar) return false;
-    return Boolean(extraido && (extraido.perguntou || pedeEspecialista(extraido)));
+    return Boolean(extraido && (extraido.perguntou || atalhoParaConvite(extraido)));
 }
 
 module.exports = {
@@ -181,6 +222,9 @@ module.exports = {
     CAMPOS_APLICAVEIS,
     PERGUNTAS,
     MAX_TENTATIVAS,
+    MAX_PERGUNTAS,
+    perguntasFeitas,
+    atalhoParaConvite,
     determinarProximoCampo,
     registrarTentativa,
     campoDesistido,

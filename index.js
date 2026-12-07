@@ -1068,10 +1068,6 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
 
         // --- Próximo passo + resposta ---
         const proximoCampoDepois = determinarProximoCampo(leadData);
-        // Conta a insistencia UMA vez por turno. Depois de MAX_TENTATIVAS o
-        // campo e dado por recusado e o funil segue — sem isso, um lead que se
-        // negasse a informar a empresa nunca chegava ao encaminhamento.
-        registrarTentativa(leadData, proximoCampoDepois && proximoCampoDepois.campo);
 
         // Sub-fluxo de agendamento (Google Calendar). Inerte se não configurado;
         // se tratou o turno (ofereceu horários ou agendou), encerra aqui.
@@ -1081,10 +1077,21 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         const respHist = leadData.conversationHistory.slice(-10).map(h => ({
             role: h.role === 'user' ? 'user' : 'assistant', content: h.content
         }));
-        // Interesse com pergunta junto: a resposta tira a dúvida sem puxar outra
-        // pergunta, e a agenda vai logo depois, no mesmo turno.
+        // Duvida ou atalho com pergunta junto: a resposta tira a dúvida sem puxar
+        // outra pergunta, e a agenda vai logo depois, no mesmo turno.
         const ofertaDepois = cal.configurado() && !leadData.perguntarMotivoAgora && ofertaDepoisDaResposta(leadData, extraido);
         leadData.ofertaDeReuniaoEmSeguida = ofertaDepois;
+        // "Vou pensar": uma tentativa so (playbook secao 04). A segunda vez nao insiste.
+        leadData.pensarDeNovo = extraido?.objecao === 'preciso_pensar' && Boolean(leadData.pensarTentado);
+        if (extraido?.objecao === 'preciso_pensar') leadData.pensarTentado = true;
+        // Conta a pergunta do funil UMA vez por turno, e so quando a resposta vai
+        // de fato perguntar: nao conta com a oferta de horarios aberta ou vindo em
+        // seguida, nem quando a vez e de entender o "nao". Depois de
+        // MAX_TENTATIVAS o campo e dado por recusado; depois de MAX_PERGUNTAS no
+        // total, o convite (spec 0005).
+        if (!ofertaDepois && !leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora && !leadData.pensarDeNovo) {
+            registrarTentativa(leadData, proximoCampoDepois && proximoCampoDepois.campo);
+        }
         let resposta;
         try {
             resposta = await gerarRespostaIA(leadData, texto, proximoCampoDepois, respHist, exp);
@@ -1108,6 +1115,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         leadData.ofertaDeReuniaoEmSeguida = null;
         leadData.perguntarMotivoAgora = null;
         leadData.duvidaParaEspecialistaAgora = null;
+        leadData.pensarDeNovo = null;
 
         await enviarMensagensQuebradas(chatId, resposta);
         if (!usuarioNoHistorico) leadData.conversationHistory.push({ role: 'user', content: texto });

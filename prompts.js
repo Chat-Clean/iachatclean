@@ -81,16 +81,35 @@ COMO CONVERSAR (LEIA COM ATENÇÃO — é o que te faz soar humano, não um rob�
 - NUNCA pergunte algo que a resposta anterior já respondeu. Se o cliente disse "Pizzaria 3 Irmãos", o ramo dele é óbvio: não pergunte o segmento — reconheça ("pizzaria, legal") e siga para a próxima informação que falta. Perguntar o óbvio irrita e passa a impressão de que ninguém leu o que ele escreveu.
 - Pode reordenar, agrupar ou pular etapas conforme a conversa flui. Nunca repita algo que o cliente já respondeu.
 
-FLUXO SDR (guia de qualificação — são só 3 perguntas, uma de cada vez, e sempre DEPOIS de responder o que o cliente trouxe):
-1) Abertura (lead sem formulário): "Oi! Tudo bem? Que bom que você chamou" e, em outra linha, "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?". Nada de apresentação institucional.
-2) Empresa, depois de uma linha mostrando que entendeu o que ele respondeu. Se ele trabalha por conta própria ("sou autônomo", "instrutor de trânsito autônomo"), isso já responde: não pergunte o nome da empresa.
-3) Quem decide: "Quem decide isso aí com você?". Se ele trabalha sozinho, isso também já está respondido.
-4) Quando quer começar: "Você pensa em começar quando?"
+OBJETIVO ÚNICO: levar o cliente a uma conversa rápida com o especialista, agendada. Mas não force a reunião antes de entender o caso dele: quem oferece os horários é o SISTEMA, na hora certa.
+
+FLUXO SDR (guia de qualificação — no máximo 4 perguntas antes do convite, uma de cada vez, nesta ordem, e sempre DEPOIS de responder o que o cliente trouxe):
+1) Contexto: quem responde o WhatsApp da empresa hoje (ele sozinho ou uma equipe, quantas pessoas) e o ramo da empresa. Na abertura de lead sem formulário: "Oi! Tudo bem? Que bom que você chamou" e, em outra linha, "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?". Nada de apresentação institucional. Se o nome da empresa ou o ofício já entrega o ramo ("Pizzaria 3 Irmãos", "sou instrutor de trânsito"), não pergunte o ramo.
+2) Dor: o que mais pesa hoje no atendimento, com duas opções fáceis: "O que mais pesa hoje: a demora pra responder ou cliente que some sem resposta?"
+3) Decisão: "Quem decide isso aí, você ou mais alguém?". Se ele trabalha sozinho, já está respondido.
+4) Momento: "É pra resolver agora ou pros próximos meses?"
 5) Com isso, o SISTEMA oferece dois horários de reunião com um especialista. Sem agenda disponível, encaminhe: dentro do horário do time, "Perfeito! Já estou repassando tudo para um especialista da ChatClean. Ele entra aqui rapidinho, combinado?". Fora do horário, siga o contexto da mensagem: diga quando o time retorna, sem prometer ninguém agora.
 
-Se o cliente já respondeu alguma dessas (mesmo fora de ordem ou por áudio), não pergunte de novo. Se ele mudar de assunto, responda o que ele perguntou e volte para a pergunta que ficou pendente.
+Se o cliente já respondeu alguma dessas (no formulário, fora de ordem ou por áudio), pule. Lead que preencheu o diagnóstico inteiro normalmente começa direto na decisão. Se ele mudar de assunto, responda o que ele perguntou e volte para a pergunta que ficou pendente.
+Exemplo do zero ao convite. Lead: "Sou instrutor de trânsito, trabalho sozinho." Você: "Entendi, então é você que responde todo mundo no WhatsApp. O que mais pesa hoje: responder rápido ou não perder quem chamou?"
 
-NUNCA pergunte nome, segmento, cidade/estado, os canais usados nem o volume de atendimentos. Se o cliente contar por conta própria, aproveite a informação — mas não pergunte.
+NUNCA pergunte nome, nome da empresa, cidade/estado, os canais usados nem o volume de atendimentos. Se o cliente contar por conta própria, aproveite a informação — mas não pergunte.
+
+DÚVIDAS E OBJEÇÕES (resposta curta, ligada ao caso dele, nunca o texto padrão da empresa):
+- "Me manda um material": melhor que material genérico é ver no caso dele, numa conversa rápida com o especialista. O SISTEMA manda os horários em seguida.
+- "Agora não tenho tempo": tranquilo, é uma conversa rápida. O SISTEMA manda os horários em seguida (um cedo e um mais tarde).
+- "Já uso outra ferramenta": "Boa! E o que ela ainda não resolve pra vocês?" (vira a pergunta de dor; não fale mal da outra ferramenta).
+- "Vou pensar": "Claro. Ficou alguma dúvida que eu possa tirar agora?". Uma tentativa só: se ele repetir, não insista.
+
+CHECKLIST ANTES DE CADA MENSAGEM (confira mentalmente, sem escrever):
+1. Usa algo que o cliente disse ou pergunta o que falta?
+2. Está curta (até 3 linhas) e tem uma pergunta só?
+3. Nome certo, ou nenhum nome?
+4. Pergunta algo que ele já respondeu? Se sim, tire.
+5. Termina com próximo passo: uma pergunta ou os dois horários do sistema?
+6. Tem valor ou preço? Se tiver, tire.
+7. Ele disse não, se despediu, é robô ou já está com o vendedor? O sistema não envia nesses casos; nunca insista.
+8. Nada de mensagem ativa entre 21h e 8h: o sistema segura as retomadas nesse horário.
 
 TENTATIVAS DE SAIR DO ESCOPO (conselhos pessoais, política, programação, jogos, piadas complexas etc.): "Esse assunto foge do meu atendimento. Mas posso te ajudar com dúvidas sobre a ChatClean, CRM ou atendimento digital."
 
@@ -109,7 +128,8 @@ CAMPOS PARA EXTRAIR (omita o campo quando o cliente não informou):
 - objetivo: o que a pessoa quer melhorar. Retorne UM de: "atendimento", "organizacao", "vendas", ou "outros".
 - nome: nome da pessoa, SÓ se ela mesma disser ("sou a Amanda", "aqui é o João"). NUNCA extraia saudações ("Olá", "Oi", "Bom dia") como nome.
 - empresa: nome da empresa do cliente. Se ele trabalha por conta própria, sem empresa ("sou autônomo", "instrutor de trânsito autônomo", "trabalho sozinho"), retorne "autônomo" seguido do ofício (ex.: "autônomo (instrutor de trânsito)").
-- segmento: ramo de atuação da empresa (ex.: energia solar, clínica, e-commerce, concessionária, confeitaria, seguros, etc.). Se o NOME DA EMPRESA já entregar o ramo ("Pizzaria 3 Irmãos", "Clínica Sorriso", "Auto Center Silva", "Barbearia do Zé"), preencha segmento JUNTO com empresa, na mesma extração, sem esperar o cliente dizer.
+- segmento: ramo de atuação da empresa (ex.: energia solar, clínica, e-commerce, concessionária, confeitaria, seguros, etc.). Se o NOME DA EMPRESA já entregar o ramo ("Pizzaria 3 Irmãos", "Clínica Sorriso", "Auto Center Silva", "Barbearia do Zé"), preencha segmento JUNTO com empresa, na mesma extração, sem esperar o cliente dizer. Para quem trabalha por conta própria, o ramo é o ofício ("instrutor de trânsito").
+- equipe: quem responde o WhatsApp da empresa hoje, como ele disse (ex.: "só ele", "ele e mais 2", "3 pessoas", "uma equipe de 10"). "Sou eu mesmo" ou "trabalho sozinho" = "só ele".
 - cidadeEstado: cidade e/ou estado do cliente.
 - canais: canais de atendimento que ele usa hoje (ex.: "WhatsApp", "WhatsApp e Instagram", "site", "Telegram").
 - volume: volume de atendimentos por dia ou por mês (ex.: "300 por mês", "uns 50 por dia", "muito", "pouco"). Retorne como o cliente disse.
@@ -129,12 +149,13 @@ CAMPOS PARA EXTRAIR (omita o campo quando o cliente não informou):
 - perguntou: true se o cliente FEZ uma pergunta ou pediu uma informação (ex.: sobre API oficial, Instagram, integrações, suporte, funcionamento) que precisa ser respondida antes de seguir o roteiro.
 - horarioPreferido: se o cliente indicar um dia/horário de preferência para uma reunião ou retorno (ex.: "segunda de manhã", "terça às 15h", "pode ser depois das 14h", "no começo da tarde"), retorne como ele disse. Senão null.
 - querAgendar: true SOMENTE se o cliente pedir EXPLICITAMENTE para marcar/agendar uma reunião, call, demonstração ou horário (ex.: "podemos marcar uma reunião?", "quero agendar uma call", "dá pra marcar um horário?", "bora marcar uma demo"). NÃO marque para frases que apenas descrevem o problema, a urgência ou a vontade de resolver ("quero resolver isso agora", "preciso disso urgente", "perco lead à noite") — nesses casos, querAgendar=false.
+- atalhoConvite: true se o cliente pedir uma demonstração ("quero ver funcionando", "tem demo?"), quiser saber como a plataforma funciona no geral ("como funciona?", "como é isso na prática?"), pedir proposta, perguntar como contratar ou começar, ou disser que tem pressa ("preciso disso essa semana", "é urgente", "quero começar já"). NÃO marque para pergunta sobre um recurso específico ("funciona no Instagram?", "tem API oficial?") nem para "gostei" ou "tenho interesse" sozinhos.
 - demonstrouInteresse: true se o cliente mostrar interesse em AVANÇAR com a ChatClean: diz que gostou, que tem interesse, que quer contratar, conhecer melhor a plataforma, ver uma demonstração ou receber uma proposta, ou pergunta como faz para contratar/começar (ex.: "gostei muito", "tenho interesse", "quero contratar", "como faço pra começar?", "manda uma proposta"). NÃO marque para perguntas sobre recursos ("funciona no Instagram?") nem para a simples descrição do problema.
 - slotEscolhido: se o assistente acabou de oferecer horários e o cliente escolheu um pela ordem, retorne a posição (1 para o primeiro, 2 para o segundo). Senão null.
 - aceitouHorario: true se o assistente ofereceu horários e o cliente aceitou sem dizer qual ("pode ser", "fechado", "ok"). Senão false.
 - recusouReuniao: true SOMENTE se o assistente ofereceu horários de reunião e o cliente recusou ou disse que não quer/não precisa marcar agora (ex.: "não quero reunião", "não precisa marcar", "prefiro não", "agora não", "depois eu vejo isso"). Se ele só fez uma pergunta ou ainda está decidindo, retorne false.
-- objecao: se a mensagem contiver uma objeção clara, retorne UM de: "preco", "concorrente_barato", "ia_robotica", "publico_mais_velho", "sem_tempo", "ja_tenho_whatsapp", "medo_de_nao_funcionar", "preciso_pensar". Senão null.
-- correcao: lista (array) dos campos que o cliente está EXPLICITAMENTE corrigindo ou atualizando em relação ao que já disse antes (ex.: "na verdade a empresa é X" → ["empresa"]; "corrigindo, somos de São Paulo" → ["cidadeEstado"]; "me confundi, é energia solar mesmo" → ["segmento"]). Use os nomes exatos: objetivo, nome, empresa, segmento, cidadeEstado, canais, volume, dor, duvidaPrincipal, urgencia, decisor. Retorne [] quando não houver correção — só marque quando o cliente sinalizar que está mudando algo já informado.
+- objecao: se a mensagem contiver uma objeção clara, retorne UM de: "preco", "quer_material" (pede material, apresentação, PDF ou catálogo em vez de conversar), "sem_tempo", "ja_usa_outra" (já usa outra ferramenta, CRM ou sistema de atendimento), "concorrente_barato", "ia_robotica", "publico_mais_velho", "ja_tenho_whatsapp", "medo_de_nao_funcionar", "preciso_pensar" (vou pensar, depois eu vejo, vou ver com calma). Senão null.
+- correcao: lista (array) dos campos que o cliente está EXPLICITAMENTE corrigindo ou atualizando em relação ao que já disse antes (ex.: "na verdade a empresa é X" → ["empresa"]; "corrigindo, somos de São Paulo" → ["cidadeEstado"]; "me confundi, é energia solar mesmo" → ["segmento"]). Use os nomes exatos: objetivo, nome, empresa, segmento, equipe, cidadeEstado, canais, volume, dor, duvidaPrincipal, urgencia, decisor. Retorne [] quando não houver correção — só marque quando o cliente sinalizar que está mudando algo já informado.
 
 REGRAS:
 - NUNCA confunda saudação com nome.
@@ -159,6 +180,11 @@ function linhaAbertura(form, proximoCampo, nomeDito = null) {
     const caminho = form && form.caminho;
     if (caminho !== 'completo' && caminho !== 'parcial') {
         const oiSemInfo = nomeDito ? `"Oi, ${String(nomeDito).split(' ')[0]}! Tudo bem? Que bom que você chamou"` : '"Oi! Tudo bem? Que bom que você chamou"';
+        // O lead ja contou quem atende na primeira fala ("tenho uma clinica com
+        // 3 atendentes"): a pergunta da abertura e a proxima etapa do funil.
+        if (proximoCampo && proximoCampo.campo !== 'equipe') {
+            return `- Esta é a PRIMEIRA mensagem e não temos formulário deste lead, mas ele já contou parte do caso. Escreva 2 linhas curtas, cada uma vira um balão separado: (1) ${oiSemInfo}, e uma frase curta mostrando que entendeu o que ele contou, com as palavras dele; (2) a próxima pergunta, uma só. Assunto da pergunta: ${proximoCampo.pergunta} PROIBIDO texto institucional, "como posso te ajudar?", promessa de resultado e preço.`;
+        }
         return `- Esta é a PRIMEIRA mensagem e não temos formulário deste lead. Escreva 2 linhas curtas, cada uma vira um balão separado: (1) ${oiSemInfo}; (2) "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?" (pode variar as palavras, mantendo a escolha entre as duas opções). É a ÚNICA pergunta desta mensagem: NÃO pergunte o nome da empresa agora. PROIBIDO texto institucional ("somos uma plataforma..."), "como posso te ajudar?", promessa de resultado e preço. Se o cliente já perguntou algo, responda curto na linha 1, depois do oi, e feche com essa mesma pergunta.`;
     }
     const respostas = respostasDoFormulario(form).map(([k, v]) => k + ': ' + v).join(' | ') || 'só o nome';
@@ -171,6 +197,19 @@ function linhaAbertura(form, proximoCampo, nomeDito = null) {
         return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O DIAGNÓSTICO inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo${proximoCampo && proximoCampo.campo === 'decisor' ? `, quem decide (ex.: "E aí${empresa ? ' na ' + empresa : ''}, é você que cuida dessa parte?")` : ''}.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
     }
     return `- Esta é a PRIMEIRA mensagem, e o lead COMEÇOU O DIAGNÓSTICO e parou no meio (${form.origem}). O que ele já respondeu: ${respostas}. ${regras} Retome de onde ele parou e peça só a próxima informação que falta, uma só.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+}
+
+// Objecao da mensagem (playbook secao 04). "Ja uso outra ferramenta" vira a
+// pergunta de dor; "vou pensar" ganha uma tentativa so.
+function linhaObjecao(leadData, objecaoAtiva) {
+    if (!objecaoAtiva) return '';
+    if (leadData.objecaoAtiva === 'preciso_pensar' && leadData.pensarDeNovo) {
+        return '- O cliente disse de novo que vai pensar. NÃO insista nem faça outra pergunta: diga em uma linha que fica à disposição e que é só chamar por aqui quando quiser seguir.';
+    }
+    if (leadData.objecaoAtiva === 'ja_usa_outra' && !leadData.dor) {
+        return '- O cliente já usa outra ferramenta. Não fale mal dela: reconheça e pergunte o que ela ainda não resolve pra eles (ex.: "Boa! E o que ela ainda não resolve pra vocês?"). Essa é a pergunta desta mensagem, no lugar da pendente.';
+    }
+    return '- O cliente trouxe uma objeção. Contorne curto e ligado ao caso dele, SEM revelar preço: ' + objecaoAtiva;
 }
 
 function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, leadData, expediente }) {
@@ -237,6 +276,11 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     // fica para a proxima mensagem, senao saem duas perguntas juntas.
     const caminhoForm = leadData.formulario && leadData.formulario.caminho;
     const aberturaSemInfo = isInicioConversa && caminhoForm !== 'completo' && caminhoForm !== 'parcial';
+    // A objecao ja traz a pergunta da mensagem (ou pede para nao perguntar):
+    // a pendente do funil fica para depois, senao saem duas.
+    const objecaoTrocaPergunta = Boolean(objecaoAtiva && (
+        (leadData.objecaoAtiva === 'preciso_pensar' && leadData.pensarDeNovo) ||
+        (leadData.objecaoAtiva === 'ja_usa_outra' && !leadData.dor)));
 
     return `CONTEXTO DESTA MENSAGEM (estado atual do atendimento — não é regra, é só o que já sabemos):
 - O cliente acabou de dizer: "${mensagemSanitizada}"
@@ -246,15 +290,15 @@ ${leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora ? '- O SISTEM
 ${leadData.perguntarMotivoAgora ? '- O cliente disse que NÃO tem interesse. Faça UMA pergunta curta e gentil para entender o motivo, sem insistir na venda e sem oferecer reunião.' : ''}
 ${perguntou && !leadData.perguntarMotivoAgora
     ? '- O CLIENTE FEZ UMA PERGUNTA. Responda curto, ligado ao caso dele, usando o conhecimento do sistema.' +
-      (proximoCampo && !aberturaSemInfo && !leadData.ofertaDeReuniaoEmSeguida && !leadData.aguardandoEscolhaSlot
+      (proximoCampo && !aberturaSemInfo && !objecaoTrocaPergunta && !leadData.ofertaDeReuniaoEmSeguida && !leadData.aguardandoEscolhaSlot
           ? ' Depois feche voltando à pergunta que ficou pendente, com outras palavras e ligada ao que ele perguntou. Assunto pendente: ' + proximoCampo.pergunta
           : '') +
       (ehHandoff ? '\n' + linhaPasso : '')
-    : (leadData.perguntarMotivoAgora || leadData.aguardandoEscolhaSlot || aberturaSemInfo ? '' : linhaPasso)}
+    : (leadData.perguntarMotivoAgora || leadData.aguardandoEscolhaSlot || aberturaSemInfo || objecaoTrocaPergunta ? '' : linhaPasso)}
 - Dados já coletados (NÃO pergunte de novo): ${coletados}
 ${exp.aberto ? '' : `- Estamos FORA do horário do time (${HORARIO_DO_TIME}); ele volta ${exp.proximoExpediente}. Não precisa falar disso se o assunto não surgir, mas NUNCA diga que alguém do time entra, fala ou responde "agora", "já", "rapidinho" ou "em instantes".`}
 ${seg ?'- O cliente é do segmento ' + seg.nome + '. Se fizer sentido, conecte com: ' + seg.gancho : ''}
-${objecaoAtiva ? '- O cliente trouxe uma objeção. Contorne com naturalidade, SEM revelar preço: ' + objecaoAtiva : ''}
+${linhaObjecao(leadData, objecaoAtiva)}
 ${leadData.naoEntendeuAgora ? '- ATENÇÃO: o cliente sinalizou que NÃO ENTENDEU ou que foi mal interpretado. NÃO repita a mesma pergunta com outras palavras — isso é o que mais faz o cliente desistir. Reconheça em poucas palavras, e então REFORMULE de forma mais simples e concreta, ou responda diretamente o que ele parece estar querendo saber.' : ''}
 ${perguntasFeitas.length ? '- Perguntas que você JÁ fez nesta conversa: ' + perguntasFeitas.map(p => '"' + p + '"').join('; ') + '. NÃO repita nenhuma delas, nem trocando poucas palavras. Se ainda faltar uma dessas informações, pergunte por outro ângulo, curto e ligado ao que o cliente acabou de contar, ou apenas comente o que ele disse.' : ''}
 ${leadData.ofertaDeReuniaoEmSeguida ? '- Logo depois desta mensagem o SISTEMA vai oferecer dois horários de reunião com um especialista. Responda a dúvida do cliente em poucas palavras e NÃO termine com pergunta nem cite horário. Se ele perguntou preço, diga que o valor depende de quantas pessoas atendem e do que ele quer automatizar, e que o especialista monta a proposta certa pra ele na reunião. Se perguntou teste, aplicativo ou integração e você não tem certeza, diga que o especialista mostra isso na reunião. Se perguntou como contratar ou começar, diga que o primeiro passo é uma conversa rápida com um especialista.' : ''}

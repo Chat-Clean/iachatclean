@@ -200,8 +200,17 @@ describe('nota para o vendedor (CA-023)', () => {
         expect(nota).toMatch(/Horário marcado: quarta 11\/11 às 10h/);
     });
 
-    it('nada deduzido nem fora da lista: segmento, canais, volume e cidade saem', () => {
-        for (const fora of ['Segmento', 'Canais', 'Volume', 'Cidade', 'varejo', 'Natal-RN']) expect(nota).not.toMatch(fora);
+    it('fora da lista: canais, volume e cidade saem', () => {
+        for (const fora of ['Canais', 'Volume', 'Cidade', 'Natal-RN', '300 por mês']) expect(nota).not.toMatch(fora);
+    });
+
+    // Spec 0005: a etapa de contexto e a dor entram na nota (playbook secao 08).
+    it('ramo, quem atende e dor principal entram quando o lead disse', () => {
+        const n = montarNota({ ...lead, equipe: 'ela e mais 2', dor: 'demora pra responder' }, '558400', { departamento: 'Comercial' });
+        expect(n).toMatch(/Ramo: varejo/);
+        expect(n).toMatch(/Quem atende o WhatsApp: ela e mais 2/);
+        expect(n).toMatch(/Dor principal: demora pra responder/);
+        expect(nota).toMatch(/Dor principal: Não informado/);
     });
 
     it('sem nome dito, o perfil do WhatsApp identifica o contato', () => {

@@ -30,24 +30,33 @@ describe('segmento deduzido do nome da empresa', () => {
         expect(inferirSegmentoDaEmpresa(null)).toBe(null);
     });
 
-    // Spec 0003: o segmento deixou de ser perguntado. A deducao segue valendo
-    // para o gancho de case.
-    it('pede a empresa primeiro', () => {
-        expect(determinarProximoCampo({}).campo).toBe('empresa');
+    // Spec 0005: o ramo voltou a ser etapa (contexto), mas so quando o nome nao
+    // o entrega. A primeira pergunta e quem atende o WhatsApp.
+    it('pergunta quem atende primeiro', () => {
+        expect(determinarProximoCampo({}).campo).toBe('equipe');
     });
 
-    it('nome que entrega o ramo preenche o segmento', () => {
+    it('nome que entrega o ramo preenche o segmento e pula para a dor', () => {
         const lead = {};
-        aplicarCampos(lead, { empresa: 'Pizzaria 3 Irmãos' });
+        aplicarCampos(lead, { empresa: 'Pizzaria 3 Irmãos', equipe: '3 pessoas' });
         expect(lead.segmento).toBe('alimentação');
-        expect(determinarProximoCampo(lead).campo).toBe('decisor');
+        expect(determinarProximoCampo(lead).campo).toBe('dor');
     });
 
-    it('nome sem pista nao deduz, e o segmento nao e perguntado', () => {
+    it('nome sem pista nao deduz, e o ramo e perguntado', () => {
         const lead = {};
-        aplicarCampos(lead, { empresa: 'Silva & Filhos' });
+        aplicarCampos(lead, { empresa: 'Silva & Filhos', equipe: 'só ele' });
         expect(lead.segmento).toBeUndefined();
-        expect(determinarProximoCampo(lead).campo).toBe('decisor');
+        expect(determinarProximoCampo(lead).campo).toBe('segmento');
+    });
+
+    it('autonomo: o oficio e o ramo, e ele atende e decide (exemplo do playbook)', () => {
+        const lead = {};
+        aplicarCampos(lead, { empresa: 'autônomo (instrutor de trânsito)' });
+        expect(lead.segmento).toBe('instrutor de trânsito');
+        expect(lead.equipe).toBe('só ele atende');
+        expect(lead.decisor).toBe('ele mesmo');
+        expect(determinarProximoCampo(lead).campo).toBe('dor');
     });
 
     it('nao sobrescreve o segmento que o cliente informou', () => {
