@@ -121,4 +121,18 @@ async function appendLeadFinalizado(registro) {
     memLeads.push(registro);
 }
 
-module.exports = { isRedis, getLead, saveLead, deleteLead, appendLeadFinalizado, scanLeadIds, acquireLock, releaseLock };
+// Contador atomico para rodizios (INCR no Redis; em memoria sem Redis).
+// Devolve 0, 1, 2... Se o Redis falhar, cai no contador em memoria: o rodizio
+// pode repetir uma vez, mas o atendimento nao trava.
+const contadores = new Map();
+async function proximoContador(nome) {
+    if (usingRedis) {
+        try { return (await redis.incr(`${PREFIX}:contador:${nome}`)) - 1; }
+        catch (e) { console.error('❌ proximoContador:', e.message); }
+    }
+    const atual = contadores.get(nome) || 0;
+    contadores.set(nome, atual + 1);
+    return atual;
+}
+
+module.exports = { proximoContador, isRedis, getLead, saveLead, deleteLead, appendLeadFinalizado, scanLeadIds, acquireLock, releaseLock };

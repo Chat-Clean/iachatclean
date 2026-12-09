@@ -40,6 +40,7 @@ código cai nos defaults e o comportamento em produção não é o que os testes
 | Grade de horários extraída do legado | `src/domain/agendamento/GradeDeHorarios.js` (16 + 8 testes) |
 | Falha do Google Calendar avisa a equipe | `index.js` + `GOOGLE_CALENDAR_SETUP.md` |
 | Padrão de engenharia e templates de issue/PR | `AGENTS.md`, `.github/` (PR #3) |
+| Rodizio do Comercial por ID (Roni, Lucas) no repasse | spec 0006, `src/domain/atendimento/DistribuicaoComercial.js` |
 
 O legado **delega** para os módulos novos; `calendar.js` delega a grade para o domínio. Nenhum comportamento mudou, com uma exceção
 declarada: o log de descarte agora nomeia o motivo em vez de dizer sempre "payload não
