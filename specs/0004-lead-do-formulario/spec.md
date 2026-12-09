@@ -99,3 +99,11 @@ o de hoje.
   (migracao 20261202_lp_forms_cargo_desqualificado.sql no lp-growth). `ia_lead_formulario` devolve
   cargo e stage. Dono ou autonomo conta como "quem decide" respondido (CA-018); o cargo entra nas
   respostas (CA-019); desqualificado abre como sem informacao (CA-020).
+
+## Atualizacao de 09/12/2026 - botao "Continuar"
+
+O template de formulario incompleto tem um botao "Continuar". O clique chegava como tipo `button`,
+caia em "midia nao suportada" e o lead ficava sem resposta (a resposta de fallback ia no corpo da
+requisicao, ignorado com `RESPOSTA_VIA_PUSH=true`). Agora resposta de botao ou lista segue como
+texto. No clique em "Continuar", a IA rele o formulario, revisa o que falta e retoma dali, uma
+pergunta por vez, sem repetir o que ja foi respondido. Testes em `test/unidade/botao-continuar.test.js`.
