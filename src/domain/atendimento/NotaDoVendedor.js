@@ -37,6 +37,7 @@ function montarNota(leadData, chatId, opcoes = {}) {
         `Quando quer começar: ${leadData.urgencia || 'Não informado'}`,
         `Dúvida principal: ${leadData.duvidaPrincipal || 'Não informado'}`,
         leadData.reuniaoAgendada ? `📅 Horário marcado: ${leadData.reuniaoAgendada.label}` : null,
+        leadData.reuniaoAgendada && leadData.reuniaoAgendada.meetLink ? `Link do Meet: ${leadData.reuniaoAgendada.meetLink}` : null,
         !leadData.reuniaoAgendada && leadData.horarioPreferido ? `Horário que o lead sugeriu: ${leadData.horarioPreferido}` : null,
         linhaFormulario(leadData.formulario),
         leadData.origemAnuncio

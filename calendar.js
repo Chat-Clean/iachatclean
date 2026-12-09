@@ -141,11 +141,21 @@ async function horariosLivres({ dias = 5, max = 3, aPartirDe = new Date() } = {}
 }
 
 // Cria o evento (bloqueio na agenda do time — sem convidar o cliente).
+// Spec 0007: o evento nasce com a sala do Meet (REUNIAO_COM_MEET=false
+// desliga). Sem sala, meetLink volta null e a IA pede o e-mail do lead.
+const crypto = require('crypto');
+const { criarReuniaoComMeet } = require('./src/infrastructure/google/reuniaoComMeet');
+const COM_MEET = process.env.REUNIAO_COM_MEET !== 'false';
+function meet() {
+    return criarReuniaoComMeet({ cal: api(), gerarId: () => crypto.randomUUID(), aviso: (m) => console.warn('📹 ' + m) });
+}
+
 async function agendarReuniao({ start, end, calendarId, titulo, descricao }) {
     if (!configurado()) throw new Error('Google Calendar não configurado');
-    const cal = api();
-    const ev = await cal.events.insert({
-        calendarId: calendarId || BOOKING_CALENDAR,
+    const calId = calendarId || BOOKING_CALENDAR;
+    const ev = await meet().criar({
+        calendarId: calId,
+        comMeet: COM_MEET,
         requestBody: {
             summary: titulo,
             description: descricao,
@@ -153,7 +163,13 @@ async function agendarReuniao({ start, end, calendarId, titulo, descricao }) {
             end: { dateTime: new Date(end).toISOString(), timeZone: TZ }
         }
     });
-    return { id: ev.data.id, htmlLink: ev.data.htmlLink, label: rotuloSlot(new Date(start)) };
+    return { id: ev.id, calendarId: calId, htmlLink: ev.htmlLink, meetLink: ev.meetLink, label: rotuloSlot(new Date(start)) };
+}
+
+// Poe o e-mail do lead no evento; o Google manda o convite com o link.
+async function convidarParaReuniao({ eventId, calendarId, email }) {
+    if (!configurado()) throw new Error('Google Calendar não configurado');
+    return meet().convidar({ calendarId: calendarId || BOOKING_CALENDAR, eventId, email });
 }
 
 // Cancela/remove um evento (para reagendamento ou cancelamento).
@@ -196,6 +212,7 @@ module.exports = {
     configurado,
     horariosLivres,
     agendarReuniao,
+    convidarParaReuniao,
     cancelarReuniao,
     rotuloSlot,
     diag,

@@ -107,6 +107,7 @@ const {
 } = require('./prompts');
 const { determinarProximoCampo, aplicarCampos, detectarSegmento, registrarTentativa, pediuReuniaoAgora, deveOferecerReuniao, ofertaDepoisDaResposta, pedeEspecialista } = require('./flow');
 const ofertaDeHorarios = require('./src/domain/agendamento/OfertaDeHorarios');
+const convite = require('./src/domain/agendamento/ConviteDaReuniao');
 const { decidirParada, respostaInstantanea } = require('./src/domain/atendimento/RegrasDeParada');
 const retomadas = require('./src/domain/atendimento/Retomadas');
 const { estaEmExpediente } = require('./horario');
@@ -663,6 +664,38 @@ async function horarioLivrePedido(pedido) {
     }
 }
 
+// Spec 0007: o lead mandou o e-mail depois da confirmacao sem link. Poe o
+// e-mail no evento (o Google manda o convite com o link do Meet). Texto sem
+// e-mail: so insiste se parece uma tentativa (tem "@"); senao segue o fluxo.
+async function tratarEmailDoConvite(chatId, leadData, texto) {
+    const email = convite.extrairEmail(texto);
+    if (!email) {
+        if (!String(texto || '').includes('@')) return false;
+        await enviarMensagem(chatId, convite.EMAIL_NAO_ENTENDIDO);
+        leadData.conversationHistory.push({ role: 'user', content: texto });
+        leadData.conversationHistory.push({ role: 'assistant', content: convite.EMAIL_NAO_ENTENDIDO });
+        return true;
+    }
+    const r = leadData.reuniaoAgendada;
+    let msg;
+    try {
+        await cal.convidarParaReuniao({ eventId: r.id, calendarId: r.calendarId, email });
+        leadData.emailDoConvite = email;
+        msg = convite.conviteEnviado(email);
+        console.log(`📹 ${chatId}: convite da reunião enviado por e-mail.`);
+    } catch (e) {
+        console.error('❌ Erro ao enviar o convite da reunião:', e.message);
+        msg = 'Anotei seu e-mail. O especialista te manda o convite por lá antes da reunião.';
+        await ccPush(chatId, { body: `Lead pediu o convite da reunião no e-mail ${email}, mas o envio automático falhou. Enviar manualmente.`, onlyNote: true, note: { body: `Lead pediu o convite da reunião no e-mail ${email}, mas o envio automático falhou. Enviar manualmente.` } });
+    }
+    leadData.aguardandoEmailConvite = false;
+    leadData.fechoEnviado = true;
+    await enviarMensagem(chatId, msg);
+    leadData.conversationHistory.push({ role: 'user', content: texto });
+    leadData.conversationHistory.push({ role: 'assistant', content: msg });
+    return true;
+}
+
 async function agendarHorario(chatId, leadData, texto, s) {
     try {
         const nomeLead = leadData.nome || leadData.nomeContato || 'Lead';
@@ -671,14 +704,21 @@ async function agendarHorario(chatId, leadData, texto, s) {
             titulo: `Reunião ChatClean — ${nomeLead}${leadData.empresa ? ' (' + leadData.empresa + ')' : ''}`,
             descricao: montarResumo(leadData, chatId, { departamento: DEPARTAMENTOS.comercial })
         });
-        leadData.reuniaoAgendada = { label: ev.label, id: ev.id };
+        leadData.reuniaoAgendada = { label: ev.label, id: ev.id, calendarId: ev.calendarId, meetLink: ev.meetLink || null };
         leadData.aguardandoEscolhaSlot = false;
         leadData.slotsOferecidos = null;
         leadData.ofertaTexto = null;
-        // Spec 0003: dia da semana, data e hora, e o assunto acaba aqui. A
-        // confirmacao conta como fecho: agradecimento depois dela fica sem resposta.
-        const msg = ofertaDeHorarios.textoDaConfirmacao(s, NOME_ESPECIALISTA);
-        leadData.fechoEnviado = true;
+        // Spec 0003: dia da semana, data e hora. Spec 0007: com o link do Meet a
+        // confirmacao leva o link e conta como fecho (agradecimento depois dela
+        // fica sem resposta). Sem link, pede o e-mail para mandar o convite.
+        const msg = convite.confirmacaoComConvite(ofertaDeHorarios.textoDoSlot(s), { link: ev.meetLink, quem: NOME_ESPECIALISTA });
+        if (ev.meetLink) {
+            leadData.fechoEnviado = true;
+            console.log(`📹 ${chatId}: reunião com link do Meet enviado ao lead.`);
+        } else {
+            leadData.aguardandoEmailConvite = true;
+            console.log(`📹 ${chatId}: reunião sem link do Meet — pedindo o e-mail para o convite.`);
+        }
         await enviarMensagem(chatId, msg);
         leadData.conversationHistory.push({ role: 'user', content: texto });
         leadData.conversationHistory.push({ role: 'assistant', content: msg });
@@ -885,6 +925,11 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
 
         // Robo do outro lado ja identificado: silencio, sem gastar extracao.
         if (leadData.roboDetectado) return;
+
+        // Spec 0007: reuniao marcada sem link do Meet; a IA pediu o e-mail.
+        if (leadData.finalizado && leadData.aguardandoEmailConvite && leadData.reuniaoAgendada) {
+            if (await tratarEmailDoConvite(chatId, leadData, texto)) return;
+        }
 
         // Lead já encaminhado → só tira dúvidas pontuais, sem refazer o funil
         if (leadData.finalizado) {
