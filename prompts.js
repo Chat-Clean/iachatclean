@@ -199,6 +199,22 @@ function linhaAbertura(form, proximoCampo, nomeDito = null) {
     return `- Esta é a PRIMEIRA mensagem, e o lead COMEÇOU O DIAGNÓSTICO e parou no meio (${form.origem}). O que ele já respondeu: ${respostas}. ${regras} Retome de onde ele parou e peça só a próxima informação que falta, uma só.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
 }
 
+// Botao "Continuar" do template de formulario incompleto: a IA revisa o que
+// falta no formulario e retoma dali, uma pergunta por vez.
+function linhaContinuar(form, proximoCampo) {
+    const caminho = form && form.caminho;
+    const proxima = proximoCampo ? ' Assunto da pergunta: ' + proximoCampo.pergunta : '';
+    const base = '- O cliente clicou no botão "Continuar" da mensagem sobre o diagnóstico que ele começou no formulário.';
+    const regras = ' NUNCA pergunte o que já está respondido. PROIBIDO texto institucional, "como posso te ajudar?" e preço.';
+    if (!proximoCampo) return base + ' O que falta já foi respondido: siga para o próximo passo sem fazer pergunta do formulário.';
+    if (caminho === 'parcial' || caminho === 'completo') {
+        const respostas = respostasDoFormulario(form).map(([k, v]) => k + ': ' + v).join(' | ') || 'só o nome';
+        const situacao = caminho === 'parcial' ? `Ele parou no meio (${form.origem}).` : `O formulário dele já está completo (${form.origem}).`;
+        return `${base} ${situacao} O que ele já respondeu: ${respostas}. Revise o que falta e retome dali. Escreva 2 linhas curtas, cada uma vira um balão: (1) uma reação curta e leve de que vão continuar de onde ele parou, sem repetir as respostas como ficha; (2) a próxima informação que falta, uma pergunta só.${proxima}${regras}`;
+    }
+    return `${base} Não achamos as respostas do formulário dele. Escreva 2 linhas curtas, cada uma vira um balão: (1) diga que vão continuar por aqui mesmo, rapidinho; (2) a próxima pergunta, uma só.${proxima}${regras}`;
+}
+
 // Objecao da mensagem (playbook secao 04). "Ja uso outra ferramenta" vira a
 // pergunta de dor; "vou pensar" ganha uma tentativa so.
 function linhaObjecao(leadData, objecaoAtiva) {
@@ -275,7 +291,10 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     // Abertura sem formulario: a pergunta e a do passo 1; a do funil (empresa)
     // fica para a proxima mensagem, senao saem duas perguntas juntas.
     const caminhoForm = leadData.formulario && leadData.formulario.caminho;
-    const aberturaSemInfo = isInicioConversa && caminhoForm !== 'completo' && caminhoForm !== 'parcial';
+    const aberturaSemInfo = isInicioConversa && !leadData.clicouContinuar && caminhoForm !== 'completo' && caminhoForm !== 'parcial';
+    // "Continuar" ja traz a pergunta da mensagem: a linha do passo nao entra,
+    // senao saem duas perguntas.
+    const continuarTrazPergunta = Boolean(leadData.clicouContinuar && proximoCampo);
     // A objecao ja traz a pergunta da mensagem (ou pede para nao perguntar):
     // a pendente do funil fica para depois, senao saem duas.
     const objecaoTrocaPergunta = Boolean(objecaoAtiva && (
@@ -285,16 +304,16 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     return `CONTEXTO DESTA MENSAGEM (estado atual do atendimento — não é regra, é só o que já sabemos):
 - O cliente acabou de dizer: "${mensagemSanitizada}"
 ${leadData.analiseImagem ? '- O cliente ENVIOU UMA IMAGEM e você CONSEGUIU vê-la. Conteúdo: ' + leadData.analiseImagem + '\n  Comente de forma natural e útil o que viu (ex.: se for um print de conversa, reconheça do que se trata) e siga ajudando/qualificando. NUNCA diga que não consegue ver ou abrir imagens.' : ''}
-${isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo, leadData.nomeDito ? leadData.nome : null) : ''}
+${leadData.clicouContinuar ? linhaContinuar(leadData.formulario, proximoCampo) : isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo, leadData.nomeDito ? leadData.nome : null) : ''}
 ${leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora ? '- O SISTEMA já ofereceu dois horários de reunião' + (leadData.ofertaTexto ? ' ("' + leadData.ofertaTexto + '")' : '') + ' e aguarda a escolha. Responda o que ele trouxe e feche perguntando qual dos dois fica melhor, repetindo só esses horários. Se ele pediu um horário que não está entre eles, diga que esse não está livre e repita os dois. NUNCA diga que a reunião está marcada: quem confirma é o sistema.' : ''}
 ${leadData.perguntarMotivoAgora ? '- O cliente disse que NÃO tem interesse. Faça UMA pergunta curta e gentil para entender o motivo, sem insistir na venda e sem oferecer reunião.' : ''}
 ${perguntou && !leadData.perguntarMotivoAgora
     ? '- O CLIENTE FEZ UMA PERGUNTA. Responda curto, ligado ao caso dele, usando o conhecimento do sistema.' +
-      (proximoCampo && !aberturaSemInfo && !objecaoTrocaPergunta && !leadData.ofertaDeReuniaoEmSeguida && !leadData.aguardandoEscolhaSlot
+      (proximoCampo && !aberturaSemInfo && !objecaoTrocaPergunta && !continuarTrazPergunta && !leadData.ofertaDeReuniaoEmSeguida && !leadData.aguardandoEscolhaSlot
           ? ' Depois feche voltando à pergunta que ficou pendente, com outras palavras e ligada ao que ele perguntou. Assunto pendente: ' + proximoCampo.pergunta
           : '') +
       (ehHandoff ? '\n' + linhaPasso : '')
-    : (leadData.perguntarMotivoAgora || leadData.aguardandoEscolhaSlot || aberturaSemInfo || objecaoTrocaPergunta ? '' : linhaPasso)}
+    : (leadData.perguntarMotivoAgora || leadData.aguardandoEscolhaSlot || aberturaSemInfo || objecaoTrocaPergunta || continuarTrazPergunta ? '' : linhaPasso)}
 - Dados já coletados (NÃO pergunte de novo): ${coletados}
 ${exp.aberto ? '' : `- Estamos FORA do horário do time (${HORARIO_DO_TIME}); ele volta ${exp.proximoExpediente}. Não precisa falar disso se o assunto não surgir, mas NUNCA diga que alguém do time entra, fala ou responde "agora", "já", "rapidinho" ou "em instantes".`}
 ${seg ?'- O cliente é do segmento ' + seg.nome + '. Se fizer sentido, conecte com: ' + seg.gancho : ''}
@@ -379,6 +398,7 @@ function promptRetomada({ leadData, numero, final, campoPendente }) {
 }
 
 module.exports = {
+    linhaContinuar,
     SYSTEM_SDR,
     promptRetomada,
     promptExtracao,

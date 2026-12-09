@@ -66,9 +66,14 @@ function normalizarCorpo(body) {
     return b;
 }
 
+// Resposta de botao ou lista do WhatsApp (ex.: "Continuar" do template de
+// formulario incompleto). O texto do botao vem no body e segue como texto.
+const TIPOS_DE_BOTAO = ['button', 'buttons_response', 'button_reply', 'template_button_reply', 'interactive', 'list_response', 'list_reply'];
+
 function normalizarTipo(t) {
     const v = String(t || 'text').toLowerCase();
     if (['image', 'audio', 'ptt', 'document', 'text'].includes(v)) return v;
+    if (TIPOS_DE_BOTAO.includes(v)) return 'button';
     if (v === 'chat' || v === '') return 'text';
     return v; // sticker/video/location: tipo desconhecido, tratado pelo chamador
 }
