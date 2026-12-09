@@ -77,6 +77,12 @@ function textoDaOferta(slots, agora = new Date()) {
         : `${maiuscula(ra)} às ${ha} ou ${rb} às ${hb}?`;
 }
 
+// "segunda, 19/10, às 10h": o dia e a hora da confirmação, sem o resto.
+function textoDoSlot(slot) {
+    const p = partesLocais(slot.start);
+    return `${p.dia}, ${p.dd}/${p.mm}, às ${rotuloHora(p)}`;
+}
+
 function textoDaConfirmacao(slot, nomeEspecialista = '') {
     const p = partesLocais(slot.start);
     const quem = String(nomeEspecialista || '').trim() || 'Um especialista do time';
@@ -197,6 +203,7 @@ module.exports = {
     escolherDoisHorarios,
     textoDaOferta,
     textoDaConfirmacao,
+    textoDoSlot,
     interpretarEscolha,
     filtrarPorPedido,
     slotVencido,
