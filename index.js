@@ -268,7 +268,8 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
         ...(vendedor ? { userId: vendedor.userId, forceTicketToUser: true } : {})
     });
     if (vendedor && notaOk) {
-        console.log(`🎯 Atendimento transferido para ${vendedor.nome} (id ${vendedor.userId}) — lead ${chatId}`);
+        const fila = vendedor.vez ? `, ${vendedor.vez}º do grupo` : ', mesmo vendedor de antes';
+        console.log(`🎯 Atendimento transferido para ${vendedor.nome} (id ${vendedor.userId}) — lead ${chatId} — ${vendedor.grupo}${fila}`);
     } else if (vendedor) {
         console.warn(`⚠️ Não foi possível transferir o atendimento de ${chatId} para ${vendedor.nome}: o Push falhou.`);
         leadData.vendedorAtribuido = null;

@@ -136,14 +136,14 @@ describe('distribuidor (CA-001, CA-003, CA-006, CA-007, CA-008)', () => {
 
     it('devolve o ID da ChatClean e grava o vendedor no lead', async () => {
         const lead = {};
-        expect(await montar().escolher(lead, '5584999')).toEqual({ userId: 11, nome: 'Roni', repetido: false });
-        expect(lead.vendedorAtribuido).toEqual({ id: 11, nome: 'Roni' });
+        expect(await montar().escolher(lead, '5584999')).toMatchObject({ userId: 11, nome: 'Roni', grupo: 'sem formulario', vez: 1, repetido: false });
+        expect(lead.vendedorAtribuido).toEqual({ id: 11, nome: 'Roni', grupo: 'sem formulario' });
     });
 
     it('lead ja atribuido mantem o vendedor e nao gasta a vez do rodizio', async () => {
         const proximoContador = vi.fn().mockResolvedValue(0);
         const lead = { vendedorAtribuido: { id: 12, nome: 'Lucas' } };
-        expect(await montar({ proximoContador }).escolher(lead, '5584999')).toEqual({ userId: 12, nome: 'Lucas', repetido: true });
+        expect(await montar({ proximoContador }).escolher(lead, '5584999')).toMatchObject({ userId: 12, nome: 'Lucas', repetido: true });
         expect(proximoContador).not.toHaveBeenCalled();
     });
 
@@ -157,7 +157,7 @@ describe('distribuidor (CA-001, CA-003, CA-006, CA-007, CA-008)', () => {
 
     it('rota fora: distribui pelos IDs configurados', async () => {
         const dist = montar({ listarUsuarios: async () => null });
-        expect(await dist.escolher({}, '5584999')).toEqual({ userId: 11, nome: 'Roni', repetido: false });
+        expect(await dist.escolher({}, '5584999')).toMatchObject({ userId: 11, nome: 'Roni', repetido: false });
     });
 
     it('nenhum ativo: fila sem dono, sem lancar', async () => {
@@ -174,5 +174,55 @@ describe('distribuidor (CA-001, CA-003, CA-006, CA-007, CA-008)', () => {
         expect(montar({ vendedores: [] }).ativo()).toBe(false);
         expect(await montar({ vendedores: [] }).escolher({}, 'x')).toBe(null);
         expect(await montar({ habilitado: false }).escolher({}, 'x')).toBe(null);
+    });
+});
+
+describe('rodizio por grupo de formulario (CA-009)', () => {
+    function contadorPorChave() {
+        const m = new Map();
+        return async (chave) => { const n = m.get(chave) || 0; m.set(chave, n + 1); return n; };
+    }
+    const completo = () => ({ formulario: { caminho: 'completo' } });
+    const incompleto = () => ({ formulario: { caminho: 'parcial' } });
+    const semForm = () => ({ formulario: { caminho: 'sem_info' } });
+
+    it('identifica o grupo pelo caminho do formulario', () => {
+        expect(d.grupoDoLead(completo())).toBe(d.GRUPOS.completo);
+        expect(d.grupoDoLead(incompleto())).toBe(d.GRUPOS.incompleto);
+        expect(d.grupoDoLead(semForm())).toBe(d.GRUPOS.semFormulario);
+        expect(d.grupoDoLead({})).toBe(d.GRUPOS.semFormulario);
+    });
+
+    it('completos e incompletos alternam cada um no seu rodizio', async () => {
+        const proximoContador = vi.fn(contadorPorChave());
+        const dist = criarDistribuidor({ vendedores: CONFIG, listarUsuarios: async () => USUARIOS, proximoContador });
+        const ordem = [completo(), completo(), incompleto(), completo(), incompleto(), semForm(), incompleto(), completo()];
+        const saida = [];
+        for (const lead of ordem) {
+            const r = await dist.escolher(lead, 'x');
+            saida.push(`${r.grupo}:${r.nome}:${r.vez}`);
+        }
+        expect(saida).toEqual([
+            'formulario completo:Roni:1',
+            'formulario completo:Lucas:2',
+            'formulario incompleto:Roni:1',
+            'formulario completo:Roni:3',
+            'formulario incompleto:Lucas:2',
+            'sem formulario:Roni:1',
+            'formulario incompleto:Roni:3',
+            'formulario completo:Lucas:4'
+        ]);
+        expect(new Set(proximoContador.mock.calls.map(c => c[0]))).toEqual(new Set([
+            'rodizio-comercial:formulario-completo',
+            'rodizio-comercial:formulario-incompleto',
+            'rodizio-comercial:sem-formulario'
+        ]));
+    });
+
+    it('lead repassado de novo guarda o grupo da primeira vez', async () => {
+        const dist = criarDistribuidor({ vendedores: CONFIG, listarUsuarios: async () => USUARIOS, proximoContador: contadorPorChave() });
+        const lead = completo();
+        await dist.escolher(lead, 'x');
+        expect(await dist.escolher(lead, 'x')).toEqual({ userId: 11, nome: 'Roni', grupo: 'formulario completo', vez: null, repetido: true });
     });
 });

@@ -54,6 +54,22 @@ function conferirVendedores(configurados, usuarios) {
     return { vendedores, ausentes };
 }
 
+// Cada grupo de lead tem o proprio rodizio, para os dois vendedores receberem
+// a mesma quantidade de formularios completos, de incompletos e de leads sem
+// formulario. O caminho vem da spec 0004 (lead.formulario.caminho).
+const GRUPOS = Object.freeze({
+    completo: { chave: 'formulario-completo', rotulo: 'formulario completo' },
+    incompleto: { chave: 'formulario-incompleto', rotulo: 'formulario incompleto' },
+    semFormulario: { chave: 'sem-formulario', rotulo: 'sem formulario' }
+});
+
+function grupoDoLead(lead) {
+    const caminho = lead && lead.formulario && lead.formulario.caminho;
+    if (caminho === 'completo') return GRUPOS.completo;
+    if (caminho === 'parcial') return GRUPOS.incompleto;
+    return GRUPOS.semFormulario;
+}
+
 // `contador` e o numero da vez (0, 1, 2...): a vez N cai em N % quantidade.
 function escolherDaVez(vendedores, contador) {
     if (!vendedores || !vendedores.length) return null;
@@ -61,4 +77,4 @@ function escolherDaVez(vendedores, contador) {
     return vendedores[n % vendedores.length];
 }
 
-module.exports = { lerVendedores, conferirVendedores, escolherDaVez };
+module.exports = { GRUPOS, grupoDoLead, lerVendedores, conferirVendedores, escolherDaVez };
