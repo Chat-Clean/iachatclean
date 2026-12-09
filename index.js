@@ -438,6 +438,7 @@ async function gerarRespostaIA(leadData, mensagemCliente, proximoCampo, historic
     const isInicioConversa = leadData.conversationHistory.length === 0;
     const exp = expediente || estaEmExpediente();
     const prompt = promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, leadData, expediente: exp });
+    leadData.clicouContinuar = false; // vale so para a resposta deste turno
     const mensagens = [
         { role: 'system', content: SYSTEM_SDR },
         ...historicoRecente,
@@ -854,9 +855,18 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         if (anuncio && !leadData.origemAnuncio) leadData.origemAnuncio = { ...anuncio, em: new Date().toISOString() };
         // Spec 0004: antes da primeira mensagem, le o formulario do lead e escolhe
         // o caminho (completo, parcial, sem informacao). Falha vira sem informacao.
+        let buscouAgora = false;
         if (leadData.conversationHistory.length === 0 && !leadData.formulario) {
             aplicarFormulario(leadData, lerFormulario(await buscaFormulario.buscar(chatId)));
+            buscouAgora = true;
             if (leadData.formulario.caminho !== 'sem_info') console.log(`📋 ${chatId}: formulario ${leadData.formulario.caminho} (${leadData.formulario.origem}).`);
+        }
+        // Botao "Continuar" do template de formulario incompleto: rele o
+        // formulario (o lead pode ter avancado) e retoma o que falta.
+        leadData.clicouContinuar = tipo === 'button' && /continuar/i.test(String(texto || ''));
+        if (leadData.clicouContinuar) {
+            if (!buscouAgora) aplicarFormulario(leadData, lerFormulario(await buscaFormulario.buscar(chatId)));
+            console.log(`▶️ ${chatId} clicou em Continuar — formulario ${leadData.formulario ? leadData.formulario.caminho : 'sem_info'}: retomando o que falta.`);
         }
         leadData.ultimaInteracao = Date.now(); // marca esta interação
         leadData.followUpDueAt = null; // nova mensagem cancela reativação pendente
@@ -1262,7 +1272,7 @@ function montarUnidade(chatId, b) {
         contactId:     b.contactId,
         msgId:         b.ids.join(',') || null,
         texto:         b.partes.join('\n'),
-        tipo:          b.midia ? b.midia.tipo : 'text',
+        tipo:          b.midia ? b.midia.tipo : (b.botao ? 'button' : 'text'),
         mediaBase64:   b.midia ? b.midia.mediaBase64   : null,
         mediaUrl:      b.midia ? b.midia.mediaUrl      : null,
         mediaMimetype: b.midia ? b.midia.mediaMimetype : null,
@@ -1337,7 +1347,8 @@ function agruparEProcessar(parsed) {
         if (!b.quoted && parsed.quotedText)   b.quoted = parsed.quotedText;
         if (!b.anuncio && parsed.anuncio)     b.anuncio = parsed.anuncio;
         if (!b.contactId && parsed.contactId) b.contactId = parsed.contactId;
-        if (parsed.tipo !== 'text') {
+        if (parsed.tipo === 'button') b.botao = true; // clique em botao: texto, mas o turno precisa saber
+        if (parsed.tipo !== 'text' && parsed.tipo !== 'button') {
             if (b.midia) console.warn('⚠️ Duas mídias na mesma rajada de ' + chatId + ' — processando só a última.');
             b.midia = parsed;
         }
@@ -1400,7 +1411,7 @@ function parsePayload(body) {
 }
 
 const registroDeTurnos = criarRegistroDeTurnos(); // reenvio devolve a MESMA resposta
-const TIPOS_SUPORTADOS = ['text', 'image', 'document', 'audio', 'ptt', 'video'];
+const TIPOS_SUPORTADOS = ['text', 'button', 'image', 'document', 'audio', 'ptt', 'video'];
 
 // Valida o token do webhook contra WEBHOOK_SECRET. Aceita no header
 // (x-webhook-token / Authorization: Bearer), na query (?token=) ou no path
