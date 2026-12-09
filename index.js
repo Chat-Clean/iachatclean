@@ -113,6 +113,23 @@ const { estaEmExpediente } = require('./horario');
 const cal = require('./calendar'); // Google Calendar (inerte se não configurado)
 const pipeline = require('./pipeline'); // Oportunidades no CRM (inerte se não configurado)
 const store = require('./store'); // estado das conversas (Redis + fallback em memória)
+// Spec 0006: no repasse ao Comercial, o atendimento cai com um vendedor por vez
+// (Roni, Lucas...), pelo ID do usuario na ChatClean. A rota de usuarios so
+// confere se o ID existe e esta ativo.
+const { lerVendedores } = require('./src/domain/atendimento/DistribuicaoComercial');
+const { criarListaDeUsuarios } = require('./src/infrastructure/chatclean/usuarios');
+const { criarDistribuidor } = require('./src/application/atendimento/distribuirAtendimento');
+const listaDeUsuarios = criarListaDeUsuarios({
+    pushUrl: CC_PUSH_URL, http: axios, aviso: (m) => console.warn('👥 ' + m)
+});
+const VENDEDORES_DO_RODIZIO = lerVendedores(process.env.DISTRIBUICAO_VENDEDORES);
+const distribuidor = criarDistribuidor({
+    vendedores: VENDEDORES_DO_RODIZIO,
+    habilitado: process.env.DISTRIBUICAO_ENABLED !== 'false',
+    listarUsuarios: () => listaDeUsuarios.listar(),
+    proximoContador: store.proximoContador,
+    aviso: (m) => console.warn('👥 ' + m)
+});
 
 const processandoMensagem = new Map(); // lock de processamento (por instância)
 
@@ -243,8 +260,19 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
         ? SEGMENTOS[leadData.segmentoKey].nome : (leadData.segmento || 'Não informado');
     const resumo = montarResumo(leadData, chatId, opcoes);
 
-    // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente)
-    await ccPush(chatId, { body: resumo, onlyNote: true, note: { body: resumo } });
+    // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente).
+    // Repasse ao Comercial: o ticket já cai com o vendedor da vez (spec 0006).
+    const vendedor = departamento === DEPARTAMENTOS.comercial ? await distribuidor.escolher(leadData, chatId) : null;
+    const notaOk = await ccPush(chatId, {
+        body: resumo, onlyNote: true, note: { body: resumo },
+        ...(vendedor ? { userId: vendedor.userId, forceTicketToUser: true } : {})
+    });
+    if (vendedor && notaOk) {
+        console.log(`🎯 Atendimento transferido para ${vendedor.nome} (id ${vendedor.userId}) — lead ${chatId}`);
+    } else if (vendedor) {
+        console.warn(`⚠️ Não foi possível transferir o atendimento de ${chatId} para ${vendedor.nome}: o Push falhou.`);
+        leadData.vendedorAtribuido = null;
+    }
     // Resumo também por WhatsApp interno, se houver número da equipe
     if (EQUIPE_NUMERO) await ccPush(EQUIPE_NUMERO, { body: resumo });
 
@@ -1541,9 +1569,26 @@ app.get('/diag', async (req, res) => {
         equipeNumero: !!EQUIPE_NUMERO,
         calendar: cfg,
         calendarLive,
-        pipeline: pipeline.diag()
+        pipeline: pipeline.diag(),
+        distribuicao: await diagDistribuicao(req.query.usuarios === '1')
     });
 });
+
+// Spec 0006: confere os IDs do rodizio na rota de usuarios da ChatClean. Com
+// ?usuarios=1 lista os usuarios (id e nome) para achar o ID de alguem.
+async function diagDistribuicao(listarTodos) {
+    const usuarios = listaDeUsuarios.configurado() ? await listaDeUsuarios.listar() : null;
+    const porId = new Map((usuarios || []).map(u => [Number(u.id), u]));
+    return {
+        ativo: distribuidor.ativo(),
+        rotaDeUsuarios: usuarios ? 'ok' : 'indisponivel',
+        vendedores: VENDEDORES_DO_RODIZIO.map(v => {
+            const u = porId.get(v.id);
+            return { id: v.id, rotulo: v.nome, nomeNaChatClean: u ? u.name : null, ativo: u ? (u.isActive !== false && !u.deletedAt) : null };
+        }),
+        usuarios: listarTodos && usuarios ? usuarios.map(u => ({ id: u.id, nome: u.name, ativo: u.isActive !== false && !u.deletedAt })) : undefined
+    };
+}
 
 // Histórico de leads qualificados (útil pra conferência rápida)
 app.get('/leads', async (req, res) => {
@@ -1582,6 +1627,9 @@ app.listen(PORT, () => {
     console.log(store.isRedis()
         ? '🗄️  Estado das conversas: Redis (persistente)'
         : '🗄️  Estado das conversas: memória (defina REDIS_URL para persistir entre restarts)');
+    console.log(distribuidor.ativo()
+        ? '👥 Distribuição do Comercial: ' + VENDEDORES_DO_RODIZIO.map(v => `${v.nome || 'usuário'} (id ${v.id})`).join(' -> ')
+        : '👥 Distribuição do Comercial desligada (DISTRIBUICAO_VENDEDORES vazio): repasse cai na fila sem dono.');
 });
 
 async function shutdown(signal) {
