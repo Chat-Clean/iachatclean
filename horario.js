@@ -53,6 +53,12 @@ function ehFeriado(local) {
     const md = iso.slice(5);
     return FERIADOS_FIXOS.has(md) || FERIADOS_EXTRA.has(iso) || FERIADOS_EXTRA.has(md);
 }
+// "AAAA-MM-DD" (dia em Natal) -> feriado? Usado pelo plantão da LP (spec 0008).
+function ehFeriadoIso(iso) {
+    const s = String(iso || '');
+    const md = s.slice(5);
+    return FERIADOS_FIXOS.has(md) || FERIADOS_EXTRA.has(s) || FERIADOS_EXTRA.has(md);
+}
 function ehDiaUtil(local) {
     const dia = local.getDay();
     return dia >= 1 && dia <= 5 && !ehFeriado(local);
@@ -97,4 +103,4 @@ function estaEmExpediente(date = new Date()) {
     return { aberto, motivo, proximoExpediente: aberto ? null : rotuloProximoExpediente(local) };
 }
 
-module.exports = { estaEmExpediente, ehFeriado, TZ };
+module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, TZ };

@@ -45,6 +45,11 @@ function montarNota(leadData, chatId, opcoes = {}) {
               (leadData.origemAnuncio.link ? ` (${leadData.origemAnuncio.link})` : '')
             : null,
         opcoes.proximoExpediente ? `Retorno sugerido: ${opcoes.proximoExpediente}` : null,
+        // Spec 0008: o que a IA conversou com o lead no plantao, para o vendedor
+        // nao repetir pergunta.
+        opcoes.resumoDaConversa ? '' : null,
+        opcoes.resumoDaConversa ? 'Resumo da conversa com a IA (fora do horário):' : null,
+        opcoes.resumoDaConversa ? String(opcoes.resumoDaConversa).trim() : null,
         '',
         `➡️ Transferir para o departamento ${opcoes.departamento}`
     ];
