@@ -98,6 +98,8 @@ function lerFormulario(dados) {
     if (dados.fonte === 'meta') {
         return {
             caminho: 'completo',
+            fonte: 'meta',
+            quando: texto(dados.quando) || null,
             origem: 'formulário do anúncio na Meta' + (texto(dados.formulario) ? ` ("${texto(dados.formulario)}")` : ''),
             nome: nomeDoFormulario(dados.nome),
             respostasLivres: respostasDaMeta(dados.respostas)
@@ -110,6 +112,8 @@ function lerFormulario(dados) {
 
     return {
         caminho: dados.completo ? 'completo' : 'parcial',
+        fonte: 'lp',
+        quando: texto(dados.quando) || null,
         origem: traduz(FUNIS, dados.funil) || 'LP da ChatClean',
         nome: nomeDoFormulario(dados.nome),
         empresa: texto(dados.empresa),
