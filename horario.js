@@ -111,4 +111,10 @@ function proximoExpedienteDepoisDoFechamento(date = new Date()) {
     return rotuloProximoExpediente(local);
 }
 
-module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, proximoExpedienteDepoisDoFechamento, TZ };
+// Instante em que o expediente de hoje fecha (18h de Natal, UTC-3 fixo). A
+// agenda do numero de teste procura horarios a partir dele (spec 0011).
+function fimDoExpedienteDeHoje(date = new Date()) {
+    return new Date(`${ymd(paraLocal(date))}T${String(FECHA).padStart(2, '0')}:00:00-03:00`);
+}
+
+module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, proximoExpedienteDepoisDoFechamento, fimDoExpedienteDeHoje, TZ };
