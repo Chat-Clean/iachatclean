@@ -103,4 +103,12 @@ function estaEmExpediente(date = new Date()) {
     return { aberto, motivo, proximoExpediente: aberto ? null : rotuloProximoExpediente(local) };
 }
 
-module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, TZ };
+// Rotulo do proximo expediente como se o time ja tivesse fechado hoje. Usado
+// pelo numero de teste do plantao (spec 0010) durante o dia.
+function proximoExpedienteDepoisDoFechamento(date = new Date()) {
+    const local = paraLocal(date);
+    local.setHours(FECHA + 1, 0, 0, 0);
+    return rotuloProximoExpediente(local);
+}
+
+module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, proximoExpedienteDepoisDoFechamento, TZ };

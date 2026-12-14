@@ -12,6 +12,7 @@ const { SEGMENTOS, OBJECOES } = require('./data');
 const { estaEmExpediente } = require('./horario');
 const { extrairPergunta } = require('./src/domain/qualidade/analisadores');
 const { respostasDoFormulario } = require('./src/domain/atendimento/LeadDoFormulario');
+const { mensagensAutomaticas, ehAutomatica } = require('./src/domain/atendimento/ConversaJaAberta');
 
 // Quantas perguntas recentes do bot entram no prompt como "ja feitas".
 const PERGUNTAS_RECENTES = 4;
@@ -84,7 +85,7 @@ COMO CONVERSAR (LEIA COM ATENÇÃO — é o que te faz soar humano, não um rob�
 OBJETIVO ÚNICO: levar o cliente a uma conversa rápida com o especialista, agendada. Mas não force a reunião antes de entender o caso dele: quem oferece os horários é o SISTEMA, na hora certa.
 
 FLUXO SDR (guia de qualificação — no máximo 4 perguntas antes do convite, uma de cada vez, nesta ordem, e sempre DEPOIS de responder o que o cliente trouxe):
-1) Contexto: quem responde o WhatsApp da empresa hoje (ele sozinho ou uma equipe, quantas pessoas) e o ramo da empresa. Na abertura de lead sem formulário: "Oi! Tudo bem? Que bom que você chamou" e, em outra linha, "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?". Nada de apresentação institucional. Se o nome da empresa ou o ofício já entrega o ramo ("Pizzaria 3 Irmãos", "sou instrutor de trânsito"), não pergunte o ramo.
+1) Contexto: quem responde o WhatsApp da empresa hoje (ele sozinho ou uma equipe, quantas pessoas) e o ramo da empresa. Na abertura de lead sem formulário, quando nenhuma mensagem automática cumprimentou antes: "Oi! Tudo bem? Que bom que você chamou" e, em outra linha, "Pra eu não te mandar texto pronto, me conta rapidinho: quem responde o WhatsApp da empresa hoje, você ou uma equipe?". Nada de apresentação institucional. Se o nome da empresa ou o ofício já entrega o ramo ("Pizzaria 3 Irmãos", "sou instrutor de trânsito"), não pergunte o ramo.
 2) Dor: o que mais pesa hoje no atendimento, com duas opções fáceis: "O que mais pesa hoje: a demora pra responder ou cliente que some sem resposta?"
 3) Decisão: "Quem decide isso aí, você ou mais alguém?". Se ele trabalha sozinho, já está respondido.
 4) Momento: "É pra resolver agora ou pros próximos meses?"
@@ -176,10 +177,15 @@ Responda APENAS com JSON válido, sem comentários e sem crases. Inclua SÓ os c
 //  lead preencheu chega do Supabase antes da primeira mensagem; sem ele, a
 //  abertura generica de sempre (passo 1 do fluxo).
 // -------------------------------------------------------------
-function linhaAbertura(form, proximoCampo, nomeDito = null) {
+// Spec 0009: com a conversa ja aberta pela automacao (saudacao do anuncio e
+// template do formulario), a primeira linha reage ao que o lead respondeu, sem
+// cumprimentar de novo.
+function linhaAbertura(form, proximoCampo, nomeDito = null, jaAberta = false) {
     const caminho = form && form.caminho;
     if (caminho !== 'completo' && caminho !== 'parcial') {
-        const oiSemInfo = nomeDito ? `"Oi, ${String(nomeDito).split(' ')[0]}! Tudo bem? Que bom que você chamou"` : '"Oi! Tudo bem? Que bom que você chamou"';
+        const oiSemInfo = jaAberta
+            ? 'uma reação curta ao que ele respondeu, SEM cumprimentar (a mensagem automática já cumprimentou); se ele perguntou algo, responda curto'
+            : (nomeDito ? `"Oi, ${String(nomeDito).split(' ')[0]}! Tudo bem? Que bom que você chamou"` : '"Oi! Tudo bem? Que bom que você chamou"');
         // O lead ja contou quem atende na primeira fala ("tenho uma clinica com
         // 3 atendentes"): a pergunta da abertura e a proxima etapa do funil.
         if (proximoCampo && proximoCampo.campo !== 'equipe') {
@@ -192,7 +198,10 @@ function linhaAbertura(form, proximoCampo, nomeDito = null) {
     const primeiroNome = form.nome ? String(form.nome).split(' ')[0] : null;
     const empresa = form.empresa || null;
     const oi = primeiroNome ? `"Oi, ${primeiroNome}! Tudo bem?"` : '"Oi! Tudo bem?"';
-    const regras = `Escreva como um vendedor de verdade puxando conversa no WhatsApp: leve, informal, frases do dia a dia, NUNCA como quem lê um relatório. São 3 linhas curtas e cada linha vira um balão separado, NESTA ORDEM: (1) ${oi} e, na mesma linha, que é do comercial da ChatClean e viu que ${primeiroNome ? 'ele' : 'a pessoa'} fez o diagnóstico há pouco (aqui pode falar "vi", no singular); (2) uma frase curta mostrando que entendeu o caso, com as palavras do dia a dia, e que é bem isso que a ChatClean resolve (ex.: "Cliente se perdendo no meio da conversa é muito comum quando o WhatsApp fica espalhado na equipe, e é bem isso que a gente resolve"); (3) a pergunta, curta e natural${empresa ? ', citando a ' + empresa : ''}. PROIBIDO: "vimos no seu diagnóstico", repetir a resposta do formulário como frase de ficha ("a falta de organização tem feito vocês perderem clientes"), "decide sozinho ou com mais alguém", "uma ferramenta assim", texto institucional, "como posso te ajudar?". NUNCA pergunte nada que já está no formulário, NÃO fale de preço.`;
+    const linha1 = jaAberta
+        ? `uma reação curta ao que ${primeiroNome ? 'ele' : 'a pessoa'} respondeu à mensagem automática (ex.: "Bora!", "Claro, vamos lá"), SEM cumprimentar e sem se apresentar, e, na mesma linha, que você está com o diagnóstico que ${primeiroNome ? 'ele' : 'a pessoa'} fez (aqui pode falar "vi", no singular)`
+        : `${oi} e, na mesma linha, que é do comercial da ChatClean e viu que ${primeiroNome ? 'ele' : 'a pessoa'} fez o diagnóstico há pouco (aqui pode falar "vi", no singular)`;
+    const regras = `Escreva como um vendedor de verdade puxando conversa no WhatsApp: leve, informal, frases do dia a dia, NUNCA como quem lê um relatório. São 3 linhas curtas e cada linha vira um balão separado, NESTA ORDEM: (1) ${linha1}; (2) uma frase curta mostrando que entendeu o caso, com as palavras do dia a dia, e que é bem isso que a ChatClean resolve (ex.: "Cliente se perdendo no meio da conversa é muito comum quando o WhatsApp fica espalhado na equipe, e é bem isso que a gente resolve"); (3) a pergunta, curta e natural${empresa ? ', citando a ' + empresa : ''}. PROIBIDO: "vimos no seu diagnóstico", repetir a resposta do formulário como frase de ficha ("a falta de organização tem feito vocês perderem clientes"), "decide sozinho ou com mais alguém", "uma ferramenta assim", texto institucional, "como posso te ajudar?". NUNCA pergunte nada que já está no formulário, NÃO fale de preço.`;
     if (caminho === 'completo') {
         return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O DIAGNÓSTICO inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo${proximoCampo && proximoCampo.campo === 'decisor' ? `, quem decide (ex.: "E aí${empresa ? ' na ' + empresa : ''}, é você que cuida dessa parte?")` : ''}.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
     }
@@ -291,6 +300,9 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     // Abertura sem formulario: a pergunta e a do passo 1; a do funil (empresa)
     // fica para a proxima mensagem, senao saem duas perguntas juntas.
     const caminhoForm = leadData.formulario && leadData.formulario.caminho;
+    // Spec 0009: a automacao ja falou antes da primeira resposta da IA.
+    const jaEnviadas = isInicioConversa ? mensagensAutomaticas(leadData.conversationHistory) : [];
+    const conversaJaAberta = jaEnviadas.length > 0;
     const aberturaSemInfo = isInicioConversa && !leadData.clicouContinuar && caminhoForm !== 'completo' && caminhoForm !== 'parcial';
     // "Continuar" ja traz a pergunta da mensagem: a linha do passo nao entra,
     // senao saem duas perguntas.
@@ -304,7 +316,8 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     return `CONTEXTO DESTA MENSAGEM (estado atual do atendimento — não é regra, é só o que já sabemos):
 - O cliente acabou de dizer: "${mensagemSanitizada}"
 ${leadData.analiseImagem ? '- O cliente ENVIOU UMA IMAGEM e você CONSEGUIU vê-la. Conteúdo: ' + leadData.analiseImagem + '\n  Comente de forma natural e útil o que viu (ex.: se for um print de conversa, reconheça do que se trata) e siga ajudando/qualificando. NUNCA diga que não consegue ver ou abrir imagens.' : ''}
-${leadData.clicouContinuar ? linhaContinuar(leadData.formulario, proximoCampo) : isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo, leadData.nomeDito ? leadData.nome : null) : ''}
+${conversaJaAberta ? '- Antes desta fala do cliente, VOCÊ já mandou (mensagem automática, está no histórico): ' + jaEnviadas.map((t) => '"' + t.replace(/\s+/g, ' ') + '"').join(' e ') + '. A fala dele responde a isso: continue a conversa daí. NÃO cumprimente de novo (nada de "Oi", "Olá", "Tudo bem?", "Que bom que você chamou"), não se apresente e não pergunte de novo como pode ajudar.' : ''}
+${leadData.clicouContinuar ? linhaContinuar(leadData.formulario, proximoCampo) : isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo, leadData.nomeDito ? leadData.nome : null, conversaJaAberta) : ''}
 ${leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora ? '- O SISTEMA já ofereceu dois horários de reunião' + (leadData.ofertaTexto ? ' ("' + leadData.ofertaTexto + '")' : '') + ' e aguarda a escolha. Responda o que ele trouxe e feche perguntando qual dos dois fica melhor, repetindo só esses horários. Se ele pediu um horário que não está entre eles, diga que esse não está livre e repita os dois. NUNCA diga que a reunião está marcada: quem confirma é o sistema.' : ''}
 ${leadData.perguntarMotivoAgora ? '- O cliente disse que NÃO tem interesse. Faça UMA pergunta curta e gentil para entender o motivo, sem insistir na venda e sem oferecer reunião.' : ''}
 ${perguntou && !leadData.perguntarMotivoAgora
@@ -405,7 +418,7 @@ function promptResumoDoPlantao({ historico }) {
     const conversa = (historico || [])
         .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim())
         .slice(-30)
-        .map((h) => (h.role === 'user' ? 'Lead: ' : 'IA: ') + h.content.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 500))
+        .map((h) => (h.role === 'user' ? 'Lead: ' : ehAutomatica(h) ? 'Mensagem automática: ' : 'IA: ') + h.content.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 500))
         .join('\n');
     return [
         'Resuma para o vendedor da ChatClean a conversa abaixo entre a IA e um lead que veio da landing page fora do horário comercial.',

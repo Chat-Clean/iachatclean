@@ -42,6 +42,8 @@ código cai nos defaults e o comportamento em produção não é o que os testes
 | Padrão de engenharia e templates de issue/PR | `AGENTS.md`, `.github/` (PR #3) |
 | Rodizio do Comercial por ID (Roni, Lucas) no repasse | spec 0006, `src/domain/atendimento/DistribuicaoComercial.js` |
 | Plantao da LP: lead do formulario fora do horario com a IA, repasse as 8h46 com resumo, lembrete da janela de 24h | spec 0008, `src/domain/atendimento/PlantaoDaLP.js` (31 testes) |
+| A IA continua a conversa aberta pela saudacao do ClickMetrics e pelo template da LP, sem cumprimentar de novo | spec 0009, `src/domain/atendimento/ConversaJaAberta.js` (12 testes) |
+| Modo teste do plantao (`PLANTAO_TESTE_CONTATOS`, `/repassar`, `/reset`) | spec 0010 (3 testes) |
 
 O legado **delega** para os módulos novos; `calendar.js` delega a grade para o domínio. Nenhum comportamento mudou, com uma exceção
 declarada: o log de descarte agora nomeia o motivo em vez de dizer sempre "payload não
