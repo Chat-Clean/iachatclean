@@ -110,12 +110,22 @@ function ehGrupo(body = {}, msg = {}) {
 // A IA só fala enquanto NINGUÉM assumiu o atendimento. No instante em que o
 // atendente aceita (userId atribuído / status muda), a IA para — sem o risco de
 // silenciar leads novos, que chegam como "pending" ou "open" sem userId.
-function humanoAssumiu(body, msg, soPendentes) {
+//
+// Com `manterComDono` (plantão da LP, spec 0008) o ticket com dono passa e quem
+// decide é o atendimento, que sabe se o lead veio do formulário. Fechado nunca passa.
+function humanoAssumiu(body, msg, soPendentes, manterComDono) {
     if (!soPendentes) return false;
     const t = obterTicket(body, msg);
-    if (t.userId) return true; // humano ACEITOU
     if (t.status === 'closed') return true; // encerrado
+    if (t.userId && !manterComDono) return true; // humano ACEITOU
     return false;
+}
+
+// Dono do ticket que segue junto com a mensagem (só com `manterComDono`).
+function donoDoTicket(body, msg, manterComDono) {
+    if (!manterComDono) return null;
+    const id = obterTicket(body, msg).userId;
+    return id ? id : null;
 }
 
 // Mensagem de anúncio: só a fala do cliente segue para a IA. O tipo vira texto
@@ -148,11 +158,14 @@ function semRastreioDeAnuncio(campos) {
  * @param {object} [opcoes]
  * @param {boolean} [opcoes.ignorarGrupos=true]
  * @param {boolean} [opcoes.soPendentes=true] Só responder ticket sem humano.
+ * @param {boolean} [opcoes.manterComDono=false] Deixa passar ticket com dono,
+ *   com `ticketUserId` (plantão da LP, spec 0008). Fechado continua descartado.
  * @returns {object} MensagemRecebida (aceita: true) ou descarte (aceita: false).
  */
 function traduzir(bruto, opcoes = {}) {
     const ignorarGrupos = opcoes.ignorarGrupos !== false;
     const soPendentes = opcoes.soPendentes !== false;
+    const manterComDono = opcoes.manterComDono === true;
     const body = normalizarCorpo(bruto);
 
     // O ChatClean marca o tipo de evento. Só mensagem nova vira turno.
@@ -171,7 +184,7 @@ function traduzir(bruto, opcoes = {}) {
         if (msg.fromMe) return descartar(MOTIVOS.ECO);
         if (msg.note === true) return descartar(MOTIVOS.NOTA_INTERNA);
         if (ignorarGrupos && ehGrupo(body, msg)) return descartar(MOTIVOS.GRUPO);
-        if (humanoAssumiu(body, msg, soPendentes)) {
+        if (humanoAssumiu(body, msg, soPendentes, manterComDono)) {
             return descartar(MOTIVOS.TICKET_ASSUMIDO, obterTicket(body, msg).status || null);
         }
 
@@ -196,7 +209,8 @@ function traduzir(bruto, opcoes = {}) {
             mediaUrl: msg.mediaUrl || null,
             mediaMimetype: msg.mimetype || msg.raw?.Message?.imageMessage?.mimetype || null,
             quotedText: msg.quotedMsg?.body || msg.quotedMsg?.text || null,
-            nomeContato: contato.name || msg.raw?.Info?.PushName || body.contactName || ''
+            nomeContato: contato.name || msg.raw?.Info?.PushName || body.contactName || '',
+            ticketUserId: donoDoTicket(body, msg, manterComDono)
         });
     }
 
@@ -204,7 +218,7 @@ function traduzir(bruto, opcoes = {}) {
     if (body && body.number && (body.body !== undefined || body.type)) {
         if (body.fromMe) return descartar(MOTIVOS.ECO);
         if (ignorarGrupos && ehGrupo(body)) return descartar(MOTIVOS.GRUPO);
-        if (humanoAssumiu(body, {}, soPendentes)) {
+        if (humanoAssumiu(body, {}, soPendentes, manterComDono)) {
             return descartar(MOTIVOS.TICKET_ASSUMIDO, obterTicket(body, {}).status || null);
         }
 
@@ -221,7 +235,8 @@ function traduzir(bruto, opcoes = {}) {
             mediaUrl: body.mediaUrl || null,
             mediaMimetype: body.mimetype || null,
             quotedText: body.quotedText || null,
-            nomeContato: body.contactName || body.name || ''
+            nomeContato: body.contactName || body.name || '',
+            ticketUserId: donoDoTicket(body, {}, manterComDono)
         });
     }
 

@@ -28,6 +28,8 @@ const TIPOS_CONHECIDOS = Object.freeze(['text', 'image', 'audio', 'ptt', 'docume
  * @param {{ link: string|null, mensagem: string|null, metodo: string }|null} [campos.anuncio]
  *   Origem de clique em anúncio: link da campanha e a mensagem pré-pronta do
  *   cliente (null quando não deu para recortar). O rastreio já saiu do texto.
+ * @param {number|string|null} [campos.ticketUserId] Dono do ticket, quando o
+ *   tradutor deixou passar ticket com dono (plantão da LP, spec 0008).
  */
 function criar(campos) {
     if (!campos || !campos.chatId) {
@@ -45,7 +47,8 @@ function criar(campos) {
         mediaMimetype: campos.mediaMimetype ?? null,
         quotedText: campos.quotedText ?? null,
         nomeContato: campos.nomeContato ?? '',
-        anuncio: campos.anuncio ? Object.freeze({ ...campos.anuncio }) : null
+        anuncio: campos.anuncio ? Object.freeze({ ...campos.anuncio }) : null,
+        ticketUserId: campos.ticketUserId ?? null
     });
 }
 
