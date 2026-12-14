@@ -33,4 +33,6 @@ specs/
 | [0001](0001-prompt-gpt-6-luna/spec.md) | Prompt e medicao prontos para o gpt-6-luna | concluida |
 | [0002](0002-oferece-reuniao-com-interesse/spec.md) | Oferecer a reuniao quando o lead demonstra interesse | concluida |
 | [0003](0003-regras-do-agente-comercial/spec.md) | Regras do agente comercial (documento ORB) | concluida, menos D-13 |
-| [0008](0008-plantao-da-lp/spec.md) | Plantao da LP: a IA atende o lead do formulario fora do horario do Comercial e repassa as 8h46 | implementada, falta o teste real |
+| [0008](0008-plantao-da-lp/spec.md) | Plantao da LP: a IA atende o lead do formulario fora do horario do Comercial e repassa as 8h46 | em producao, falta o teste real |
+| [0009](0009-conversa-aberta-pela-automacao/spec.md) | A IA continua a conversa que a automacao abriu (saudacao do ClickMetrics, template da LP) | implementada, falta o teste real |
+| [0010](0010-modo-teste-do-plantao/spec.md) | Modo teste do plantao: numero de teste sempre fora do horario, repasse pelo /repassar | implementada |

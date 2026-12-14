@@ -40,11 +40,13 @@ function ehLeadDeFormulario(lead) {
 }
 
 /**
- * @param {{ abre?: string, fecha?: string, feriado?: (isoData: string) => boolean }} [opcoes]
+ * @param {{ abre?: string, fecha?: string, feriado?: (isoData: string) => boolean, sempreForaDoHorario?: boolean }} [opcoes]
  *   abre/fecha em "HH:MM" (padrao 08:46 e 18:00, o minuto do fechamento ainda e
  *   do Comercial). feriado recebe "AAAA-MM-DD" do dia em Natal.
+ *   sempreForaDoHorario: relogio do numero de teste (spec 0010), o Comercial
+ *   nunca esta atendendo. O resto (inicio do plantao, abertura) segue o real.
  */
-function criarPlantao({ abre, fecha, feriado = () => false } = {}) {
+function criarPlantao({ abre, fecha, feriado = () => false, sempreForaDoHorario = false } = {}) {
     const ABRE = minutosDoDia(abre, 8 * 60 + 46);
     const FECHA = minutosDoDia(fecha, 18 * 60);
 
@@ -58,6 +60,7 @@ function criarPlantao({ abre, fecha, feriado = () => false } = {}) {
     const instante = (l, minutos) => Date.UTC(l.y, l.m, l.d, 0, minutos) - OFFSET_NATAL_MS;
 
     function comercialAtende(ts) {
+        if (sempreForaDoHorario) return false;
         const l = local(ts);
         return diaUtil(l) && l.min >= ABRE && l.min <= FECHA;
     }
