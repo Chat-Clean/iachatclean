@@ -45,6 +45,7 @@ código cai nos defaults e o comportamento em produção não é o que os testes
 | A IA continua a conversa aberta pela saudacao do ClickMetrics e pelo template da LP, sem cumprimentar de novo | spec 0009, `src/domain/atendimento/ConversaJaAberta.js` (12 testes) |
 | Modo teste do plantao (`PLANTAO_TESTE_CONTATOS`, `/repassar`, `/reset`) | spec 0010 (3 testes) |
 | A agenda nao oferece feriado; no numero de teste, so a partir do fim do expediente de hoje | spec 0011 (4 testes) |
+| Confirmacao da reuniao com a frase do tempo do empresario | spec 0012 (2 testes) |
 
 O legado **delega** para os módulos novos; `calendar.js` delega a grade para o domínio. Nenhum comportamento mudou, com uma exceção
 declarada: o log de descarte agora nomeia o motivo em vez de dizer sempre "payload não
