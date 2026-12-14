@@ -12,7 +12,19 @@ const LINK = 'https://meet.google.com/abc-defg-hij';
 describe('confirmacao com o link do Meet (CA-001, CA-002)', () => {
     it('com link, a confirmacao leva o dia, a hora e o link', () => {
         const t = c.confirmacaoComConvite('segunda, 19/10, às 10h', { link: LINK, quem: 'Lucas' });
-        expect(t).toBe(`Fechado: segunda, 19/10, às 10h. O link da reunião é ${LINK}. Lucas te espera lá. Até lá!`);
+        expect(t).toBe(`Fechado: segunda, 19/10, às 10h. ${c.TEMPO_DO_EMPRESARIO} O link da reunião é ${LINK}. Lucas te espera lá. Até lá!`);
+    });
+    it('spec 0012 CA-001: com e sem link, a confirmacao diz que o tempo do empresario vale dinheiro', () => {
+        expect(c.TEMPO_DO_EMPRESARIO).toMatch(/tempo vale dinheiro/);
+        expect(c.TEMPO_DO_EMPRESARIO).toMatch(/resolver na reunião/);
+        for (const link of [LINK, null]) {
+            const t = c.confirmacaoComConvite('segunda, 19/10, às 10h', { link, quem: 'Lucas' });
+            expect(t).toContain(`Fechado: segunda, 19/10, às 10h. ${c.TEMPO_DO_EMPRESARIO} `);
+        }
+    });
+    it('spec 0012 CA-002: sem link, depois da frase vem o pedido do e-mail', () => {
+        const t = c.confirmacaoComConvite('segunda, 19/10, às 10h', { link: null });
+        expect(t.endsWith(`${c.TEMPO_DO_EMPRESARIO} Me passa seu e-mail que eu te mando o convite da reunião com o link?`)).toBe(true);
     });
     it('sem link (ou link estranho), pede o e-mail para o convite', () => {
         for (const link of [null, 'https://outra.coisa/x']) {

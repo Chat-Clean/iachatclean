@@ -36,4 +36,5 @@ specs/
 | [0008](0008-plantao-da-lp/spec.md) | Plantao da LP: a IA atende o lead do formulario fora do horario do Comercial e repassa as 8h46 | em producao, testada pelo modo teste em 14/12 (falta o repasse das 8h46 num plantao real) |
 | [0009](0009-conversa-aberta-pela-automacao/spec.md) | A IA continua a conversa que a automacao abriu (saudacao do ClickMetrics, template da LP) | em producao, testada com o template da LP em 14/12 (falta a saudacao do anuncio) |
 | [0010](0010-modo-teste-do-plantao/spec.md) | Modo teste do plantao: numero de teste sempre fora do horario, repasse pelo /repassar | em producao, testada em 14/12 |
-| [0011](0011-agenda-sem-feriado/spec.md) | Agenda sem feriado e, no numero de teste, a partir do fim do expediente de hoje | implementada |
+| [0011](0011-agenda-sem-feriado/spec.md) | Agenda sem feriado e, no numero de teste, a partir do fim do expediente de hoje | em producao |
+| [0012](0012-tempo-do-empresario/spec.md) | Confirmacao da reuniao diz que o tempo do empresario vale dinheiro (card DEV-242) | implementada |
