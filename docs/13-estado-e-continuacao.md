@@ -41,6 +41,7 @@ código cai nos defaults e o comportamento em produção não é o que os testes
 | Falha do Google Calendar avisa a equipe | `index.js` + `GOOGLE_CALENDAR_SETUP.md` |
 | Padrão de engenharia e templates de issue/PR | `AGENTS.md`, `.github/` (PR #3) |
 | Rodizio do Comercial por ID (Roni, Lucas) no repasse | spec 0006, `src/domain/atendimento/DistribuicaoComercial.js` |
+| Plantao da LP: lead do formulario fora do horario com a IA, repasse as 8h46 com resumo, lembrete da janela de 24h | spec 0008, `src/domain/atendimento/PlantaoDaLP.js` (31 testes) |
 
 O legado **delega** para os módulos novos; `calendar.js` delega a grade para o domínio. Nenhum comportamento mudou, com uma exceção
 declarada: o log de descarte agora nomeia o motivo em vez de dizer sempre "payload não
@@ -50,8 +51,12 @@ reconhecido".
 
 Frente IA, 18 itens do playbook da ORB. Itens 1 a 5 na spec 0004; itens 6 a 16 na spec 0005
 (quatro etapas, limite de 4 perguntas, atalho, objecoes, checklist). Item 17 (fim de semana): a
-IA ja responde 24h; o que falta e o fluxo da plataforma mandar essas mensagens para ela. Item 18:
-teste real com conversas antes de virar a chave.
+IA ja responde 24h; o lead da LP, que o ClickMetrics atribui ao vendedor a qualquer hora, passou a
+ser atendido pela IA fora do horario do Comercial (spec 0008). Item 18: teste real com conversas
+antes de virar a chave.
+
+Divida da spec 0008: a IA so percebe o vendedor que entra de noite no ticket que o ClickMetrics
+ja deu a ele pela troca de dono. Se ele responder sem trocar o dono, os dois falam com o lead.
 
 ## Próximo passo
 

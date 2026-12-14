@@ -397,7 +397,32 @@ function promptRetomada({ leadData, numero, final, campoPendente }) {
     ].join('\n');
 }
 
+// -------------------------------------------------------------
+//  RESUMO DO PLANTAO (spec 0008): o que a IA conversou com o lead da LP fora
+//  do horario, para a nota que o vendedor recebe as 8h46. So o que foi dito.
+// -------------------------------------------------------------
+function promptResumoDoPlantao({ historico }) {
+    const conversa = (historico || [])
+        .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && typeof h.content === 'string' && h.content.trim())
+        .slice(-30)
+        .map((h) => (h.role === 'user' ? 'Lead: ' : 'IA: ') + h.content.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 500))
+        .join('\n');
+    return [
+        'Resuma para o vendedor da ChatClean a conversa abaixo entre a IA e um lead que veio da landing page fora do horário comercial.',
+        'Escreva de 2 a 5 linhas curtas, cada uma começando com "- ", em português do Brasil, sem emoji e sem markdown além do hífen:',
+        '- o que o lead contou da empresa e da dor, com as palavras dele quando ajudar;',
+        '- o que ele perguntou ou pediu e o que a IA respondeu ou prometeu;',
+        '- o que ficou em aberto para o vendedor tratar.',
+        'Use só o que está na conversa. Não invente dado, preço nem compromisso. Se o lead quase não falou, diga isso em uma linha.',
+        '',
+        '<conversa>',
+        conversa || '(sem mensagens)',
+        '</conversa>'
+    ].join('\n');
+}
+
 module.exports = {
+    promptResumoDoPlantao,
     linhaContinuar,
     SYSTEM_SDR,
     promptRetomada,
