@@ -70,6 +70,10 @@ const RESPOSTA_VIA_PUSH = (process.env.RESPOSTA_VIA_PUSH || 'false') === 'true';
 // veio do formulario da LP e repassa ao vendedor na abertura (8h46). No horario,
 // os vendedores atendem. PLANTAO_LP=false volta ao comportamento anterior.
 const PLANTAO_LP = (process.env.PLANTAO_LP || 'true') !== 'false';
+// Spec 0009: antes da primeira resposta da IA a automacao ja falou com o lead
+// (saudacao do ClickMetrics, template do formulario da LP). A IA continua dali.
+// CONVERSA_JA_ABERTA=false volta ao comportamento anterior.
+const CONVERSA_JA_ABERTA = (process.env.CONVERSA_JA_ABERTA || 'true') !== 'false';
 // Modelos da OpenAI por tarefa. Estavam fixos no meio do codigo, em quatro
 // lugares diferentes; agora sao uma decisao de configuracao.
 const MODELO_RESPOSTA  = process.env.MODELO_RESPOSTA  || 'gpt-4o-mini';
@@ -115,13 +119,24 @@ const ofertaDeHorarios = require('./src/domain/agendamento/OfertaDeHorarios');
 const convite = require('./src/domain/agendamento/ConviteDaReuniao');
 const { decidirParada, respostaInstantanea } = require('./src/domain/atendimento/RegrasDeParada');
 const retomadas = require('./src/domain/atendimento/Retomadas');
-const { estaEmExpediente, ehFeriadoIso } = require('./horario');
+const { estaEmExpediente, ehFeriadoIso, proximoExpedienteDepoisDoFechamento } = require('./horario');
 const plantaoDaLP = require('./src/domain/atendimento/PlantaoDaLP');
+const conversaJaAberta = require('./src/domain/atendimento/ConversaJaAberta');
 const relogioDoPlantao = plantaoDaLP.criarPlantao({
     abre: process.env.PLANTAO_ABRE,
     fecha: process.env.PLANTAO_FECHA,
     feriado: ehFeriadoIso
 });
+// Spec 0010: modo teste. Para os numeros de PLANTAO_TESTE_CONTATOS e sempre
+// fora do horario do Comercial, a qualquer hora; o repasse da abertura sai pelo
+// comando /repassar. Todo o resto segue o horario real.
+const relogioDeTeste = plantaoDaLP.criarPlantao({
+    abre: process.env.PLANTAO_ABRE,
+    fecha: process.env.PLANTAO_FECHA,
+    feriado: ehFeriadoIso,
+    sempreForaDoHorario: true
+});
+const PLANTAO_TESTE_CONTATOS = (process.env.PLANTAO_TESTE_CONTATOS || '').split(',').map(s => s.trim()).filter(Boolean);
 const cal = require('./calendar'); // Google Calendar (inerte se não configurado)
 const pipeline = require('./pipeline'); // Oportunidades no CRM (inerte se não configurado)
 const store = require('./store'); // estado das conversas (Redis + fallback em memória)
@@ -155,6 +170,14 @@ const telefone = require('./src/shared/telefone');
 
 const normalizarPhone = telefone.normalizarPhone;
 const contatoPermitido = (numero) => telefone.contatoPermitido(numero, IA_ALLOWED_CONTACTS);
+const ehContatoDeTeste = (numero) => PLANTAO_TESTE_CONTATOS.length > 0 && telefone.contatoPermitido(numero, PLANTAO_TESTE_CONTATOS);
+// Relogio e expediente de cada lead: o numero de teste vive fora do horario.
+const relogioPara = (chatId) => (ehContatoDeTeste(chatId) ? relogioDeTeste : relogioDoPlantao);
+function expedientePara(chatId) {
+    const real = estaEmExpediente();
+    if (!real.aberto || !ehContatoDeTeste(chatId)) return real;
+    return { aberto: false, motivo: 'teste', proximoExpediente: proximoExpedienteDepoisDoFechamento() };
+}
 
 // =============================================================
 //  CHATCLEAN — ENVIO VIA PUSH API
@@ -268,13 +291,13 @@ function montarResumo(leadData, chatId, opcoes = {}) {
 
 // Spec 0008: no plantao da LP o repasse ao Comercial espera a abertura. A IA
 // segue tirando duvidas e o varredor do plantao manda a nota as 8h46.
-function repasseFicaParaAbertura(leadData) {
-    return PLANTAO_LP && plantaoDaLP.plantaoAberto(leadData) && !relogioDoPlantao.comercialAtende(Date.now());
+function repasseFicaParaAbertura(leadData, chatId) {
+    return PLANTAO_LP && plantaoDaLP.plantaoAberto(leadData) && !relogioPara(chatId).comercialAtende(Date.now());
 }
 
 async function notificarEquipe(leadData, chatId, opcoes = {}) {
     const departamento = opcoes.departamento || DEPARTAMENTOS.comercial;
-    if (departamento === DEPARTAMENTOS.comercial && !opcoes.naAbertura && repasseFicaParaAbertura(leadData)) {
+    if (departamento === DEPARTAMENTOS.comercial && !opcoes.naAbertura && repasseFicaParaAbertura(leadData, chatId)) {
         leadData.plantao.repasse = { tagExtra: opcoes.tagExtra || null, em: Date.now() };
         console.log(`Plantao LP: repasse de ${chatId} ao Comercial guardado para a abertura.`);
         return true;
@@ -408,7 +431,7 @@ async function varrerFollowUps() {
             if (!leadData || leadData.finalizado || leadData.encerrado) continue;
             if (!leadData.followUpDueAt || leadData.followUpDueAt > agora) continue;
             // Spec 0008: no horario do Comercial o lead da LP e dos vendedores.
-            if (PLANTAO_LP && plantaoDaLP.ehLeadDeFormulario(leadData) && relogioDoPlantao.comercialAtende(agora)) {
+            if (PLANTAO_LP && plantaoDaLP.ehLeadDeFormulario(leadData) && relogioPara(chatId).comercialAtende(agora)) {
                 leadData.followUpDueAt = null;
                 try { await store.saveLead(chatId, leadData); } catch (_) {}
                 continue;
@@ -431,13 +454,13 @@ const RESERVA_RESUMO_MS = 6000;
 
 // Depois de cada turno do plantao: quando lembrar o lead para a janela de 24h
 // nao fechar antes da abertura (null quando nao precisa).
-function agendarLembreteDaJanela(leadData) {
+function agendarLembreteDaJanela(leadData, chatId) {
     if (!plantaoDaLP.plantaoAberto(leadData)) return;
     const p = leadData.plantao;
     const pode = (p.lembretes || 0) < plantaoDaLP.MAX_LEMBRETES
         && !leadData.reuniaoAgendada && !leadData.encerrado && !leadData.roboDetectado;
     p.manterJanelaEm = pode
-        ? relogioDoPlantao.lembreteDaJanelaEm({ ultimaFalaDoLeadEm: leadData.ultimaFalaDoLeadEm, agora: Date.now() })
+        ? relogioPara(chatId).lembreteDaJanelaEm({ ultimaFalaDoLeadEm: leadData.ultimaFalaDoLeadEm, agora: Date.now() })
         : null;
 }
 
@@ -475,38 +498,7 @@ async function repassarNaAbertura(chatId) {
     try {
         const leadData = await store.getLead(chatId);
         if (!plantaoDaLP.plantaoAberto(leadData)) return;
-        const p = leadData.plantao;
-        if (leadData.roboDetectado) {
-            p.encerradoEm = Date.now();
-            p.manterJanelaEm = null;
-            await store.saveLead(chatId, leadData);
-            return;
-        }
-        const doClickMetrics = p.dono ? VENDEDORES_DO_RODIZIO.find((x) => String(x.id) === String(p.dono)) : null;
-        if (doClickMetrics) leadData.vendedorAtribuido = { id: doClickMetrics.id, nome: doClickMetrics.nome };
-        const resumoDaConversa = await resumirPlantao(leadData);
-        const ok = await notificarEquipe(leadData, chatId, {
-            departamento: DEPARTAMENTOS.comercial,
-            tagExtra: marcaDoRepasse(leadData),
-            resumoDaConversa,
-            naAbertura: true
-        });
-        if (ok) {
-            p.repassadoEm = Date.now();
-            p.manterJanelaEm = null;
-            leadData.finalizado = true;
-            leadData.followUpDueAt = null;
-            console.log(`Plantao LP: ${chatId} repassado ao Comercial na abertura.`);
-        } else {
-            p.tentativasRepasse = (p.tentativasRepasse || 0) + 1;
-            console.warn(`Plantao LP: repasse de ${chatId} falhou (tentativa ${p.tentativasRepasse}/${MAX_TENTATIVAS_REPASSE}).`);
-            if (p.tentativasRepasse >= MAX_TENTATIVAS_REPASSE) {
-                p.repassadoEm = Date.now();
-                p.repasseFalhou = true;
-                p.manterJanelaEm = null;
-                if (EQUIPE_NUMERO) await ccPush(EQUIPE_NUMERO, { body: `Plantao da LP: nao consegui repassar o lead ${chatId} ao Comercial. Conferir o atendimento no CRM.` });
-            }
-        }
+        await repassarLead(chatId, leadData);
         await store.saveLead(chatId, leadData);
     } catch (e) {
         console.error(`Plantao LP: erro ao repassar ${chatId}:`, e.message);
@@ -514,6 +506,43 @@ async function repassarNaAbertura(chatId) {
         processandoMensagem.delete(chatId);
         await store.releaseLock(chatId);
     }
+}
+
+// Nucleo do repasse: muda o leadData; quem chama segura o lock e salva.
+// Devolve true quando a nota saiu.
+async function repassarLead(chatId, leadData) {
+    const p = leadData.plantao;
+    if (leadData.roboDetectado) {
+        p.encerradoEm = Date.now();
+        p.manterJanelaEm = null;
+        return false;
+    }
+    const doClickMetrics = p.dono ? VENDEDORES_DO_RODIZIO.find((x) => String(x.id) === String(p.dono)) : null;
+    if (doClickMetrics) leadData.vendedorAtribuido = { id: doClickMetrics.id, nome: doClickMetrics.nome };
+    const resumoDaConversa = await resumirPlantao(leadData);
+    const ok = await notificarEquipe(leadData, chatId, {
+        departamento: DEPARTAMENTOS.comercial,
+        tagExtra: marcaDoRepasse(leadData),
+        resumoDaConversa,
+        naAbertura: true
+    });
+    if (ok) {
+        p.repassadoEm = Date.now();
+        p.manterJanelaEm = null;
+        leadData.finalizado = true;
+        leadData.followUpDueAt = null;
+        console.log(`Plantao LP: ${chatId} repassado ao Comercial na abertura.`);
+        return true;
+    }
+    p.tentativasRepasse = (p.tentativasRepasse || 0) + 1;
+    console.warn(`Plantao LP: repasse de ${chatId} falhou (tentativa ${p.tentativasRepasse}/${MAX_TENTATIVAS_REPASSE}).`);
+    if (p.tentativasRepasse >= MAX_TENTATIVAS_REPASSE) {
+        p.repassadoEm = Date.now();
+        p.repasseFalhou = true;
+        p.manterJanelaEm = null;
+        if (EQUIPE_NUMERO) await ccPush(EQUIPE_NUMERO, { body: `Plantao da LP: nao consegui repassar o lead ${chatId} ao Comercial. Conferir o atendimento no CRM.` });
+    }
+    return false;
 }
 
 // Lembrete para a janela de 24h nao fechar antes da abertura. Termina em
@@ -525,7 +554,7 @@ async function lembrarDaJanela(chatId, leadData) {
         try { await store.saveLead(chatId, leadData); } catch (_) {}
         return;
     }
-    const msg = plantaoDaLP.textoDoLembrete(leadData, estaEmExpediente().proximoExpediente || 'no próximo dia útil');
+    const msg = plantaoDaLP.textoDoLembrete(leadData, expedientePara(chatId).proximoExpediente || 'no próximo dia útil');
     p.lembretes = (p.lembretes || 0) + 1;
     leadData.conversationHistory.push({ role: 'assistant', content: msg });
     leadData.ultimaInteracao = Date.now(); // nao cai no reset por inatividade
@@ -538,14 +567,14 @@ async function varrerPlantao() {
     if (!PLANTAO_LP) return;
     try {
         const agora = Date.now();
-        const comercialAberto = relogioDoPlantao.comercialAtende(agora);
         const ids = await store.scanLeadIds();
         for (const chatId of ids) {
             if (processandoMensagem.has(chatId)) continue;
             let leadData;
             try { leadData = await store.getLead(chatId); } catch (_) { continue; }
             if (!plantaoDaLP.plantaoAberto(leadData)) continue;
-            if (comercialAberto) await repassarNaAbertura(chatId);
+            // Numero de teste: o Comercial nunca abre sozinho; repasse pelo /repassar.
+            if (relogioPara(chatId).comercialAtende(agora)) await repassarNaAbertura(chatId);
             else if (leadData.plantao.manterJanelaEm && leadData.plantao.manterJanelaEm <= agora) await lembrarDaJanela(chatId, leadData);
         }
     } catch (e) {
@@ -609,7 +638,8 @@ function contextoDeQualidade(leadData, exp = null) {
 
 async function gerarRespostaIA(leadData, mensagemCliente, proximoCampo, historicoRecente = [], expediente = null) {
     const mensagemSanitizada = mensagemCliente.replace(/[<>]/g, '').substring(0, 1000);
-    const isInicioConversa = leadData.conversationHistory.length === 0;
+    // Spec 0009: mensagem automatica no historico nao conta como fala da IA.
+    const isInicioConversa = !conversaJaAberta.iaJaFalou(leadData.conversationHistory);
     const exp = expediente || estaEmExpediente();
     const prompt = promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, leadData, expediente: exp });
     leadData.clicouContinuar = false; // vale so para a resposta deste turno
@@ -734,7 +764,7 @@ async function gerarRespostaPosEncaminhamento(leadData, mensagemCliente, histori
 //  ENCAMINHAMENTO PARA HUMANO
 // =============================================================
 async function encaminhar(chatId, leadData, departamento, mensagemCliente, historico, expediente = null) {
-    const exp = expediente || estaEmExpediente();
+    const exp = expediente || expedientePara(chatId);
     // Deixa a IA escrever o handoff de forma calorosa (usa o branch de qualificação completa)
     leadData.qualificacaoCompleta = true;
     let msg;
@@ -1020,6 +1050,27 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             leadData = null;
         }
         if (!leadData) leadData = { conversationHistory: [] };
+        // Spec 0010: comandos do numero de teste, antes da regra de quem fala
+        // (um plantao encerrado calaria o /reset).
+        if (PLANTAO_LP && ehContatoDeTeste(chatId)) {
+            const comando = String(texto || '').trim().toLowerCase();
+            if (comando === '/reset') {
+                await store.deleteLead(chatId);
+                leadData = null;
+                await enviarMensagem(chatId, 'Conversa resetada! Vamos começar de novo.');
+                return;
+            }
+            if (comando === '/repassar') {
+                if (plantaoDaLP.plantaoAberto(leadData)) {
+                    const ok = await repassarLead(chatId, leadData);
+                    console.log(`Plantao LP (teste): /repassar de ${chatId} — ${ok ? 'repassado' : 'repasse falhou'}.`);
+                } else {
+                    await ccPush(chatId, { body: 'Teste do plantão: nenhum plantão aberto para repassar.', onlyNote: true, note: { body: 'Teste do plantão: nenhum plantão aberto para repassar.' } });
+                    console.log(`Plantao LP (teste): /repassar de ${chatId} sem plantao aberto.`);
+                }
+                return;
+            }
+        }
         // Spec 0003: o nome do perfil do WhatsApp ("chacara", "Deus") nao e o
         // nome do lead. Fica em nomeContato, so para o CRM e a nota da equipe.
         if (nomeContato) leadData.nomeContato = nomeContato;
@@ -1047,7 +1098,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         // Organico segue como sempre: atende sem dono, calado com dono.
         if (PLANTAO_LP) {
             const agoraMs = Date.now();
-            const decisao = relogioDoPlantao.decidir({ lead: leadData, ticketUserId, agora: agoraMs });
+            const decisao = relogioPara(chatId).decidir({ lead: leadData, ticketUserId, agora: agoraMs });
             if (decisao.acao === 'silencio') {
                 if (decisao.encerrar && leadData.plantao) {
                     leadData.plantao.encerradoEm = agoraMs;
@@ -1065,6 +1116,14 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
                 console.log(`Plantao LP: ${chatId} atendido pela IA ate a abertura do Comercial${decisao.novo.dono ? ' (ticket com ' + decisao.novo.dono + ')' : ''}.`);
             } else if (decisao.viuSemDono && leadData.plantao) {
                 leadData.plantao.viuSemDono = true;
+            }
+        }
+        // Spec 0009: o que a automacao ja mandou entra no historico antes da
+        // fala do lead, para a IA continuar a conversa em vez de abrir outra.
+        if (CONVERSA_JA_ABERTA && leadData.conversationHistory.length === 0) {
+            const jaEnviadas = conversaJaAberta.mensagensJaEnviadas({ formulario: leadData.formulario, veioDeAnuncio: Boolean(anuncio), agora: Date.now() });
+            if (conversaJaAberta.abrirConversa(leadData, jaEnviadas)) {
+                console.log(`${chatId}: conversa ja aberta pela automacao (${jaEnviadas.length} mensagem(ns)); a IA continua dela.`);
             }
         }
         leadData.ultimaInteracao = Date.now(); // marca esta interação
@@ -1159,12 +1218,12 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             if (cal.configurado() && !leadData.reuniaoAgendada) {
                 if (extraidoPos?.demonstrouInteresse) leadData.demonstrouInteresse = true;
                 if (extraidoPos && (leadData.aguardandoEscolhaSlot || pediuReuniaoAgora(extraidoPos)) &&
-                    await tratarAgendamento(chatId, leadData, texto, extraidoPos, estaEmExpediente())) return;
+                    await tratarAgendamento(chatId, leadData, texto, extraidoPos, expedientePara(chatId))) return;
             }
             const histPos = leadData.conversationHistory.slice(-30).map(h => ({
                 role: h.role === 'user' ? 'user' : 'assistant', content: h.content
             }));
-            const respPos = await gerarRespostaPosEncaminhamento(leadData, texto, histPos);
+            const respPos = await gerarRespostaPosEncaminhamento(leadData, texto, histPos, expedientePara(chatId));
             await enviarMensagensQuebradas(chatId, respPos);
             leadData.conversationHistory.push({ role: 'user', content: texto });
             leadData.conversationHistory.push({ role: 'assistant', content: respPos });
@@ -1268,7 +1327,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         }
 
         // Expediente do time: define modo normal (transfere ao vivo) x plantão (agenda retorno)
-        const exp = estaEmExpediente();
+        const exp = expedientePara(chatId);
 
         // --- Extração ---
         const proximoCampoAntes = determinarProximoCampo(leadData);
@@ -1433,7 +1492,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             // Quando a IA respondeu: base do sinal de resposta instantanea (robo).
             const cap = capturaCtx.getStore();
             if (cap && (cap.mensagens.length || cap.enviadasPorPush)) leadData.ultimaRespostaEm = Date.now();
-            if (PLANTAO_LP) agendarLembreteDaJanela(leadData);
+            if (PLANTAO_LP) agendarLembreteDaJanela(leadData, chatId);
             try { await store.saveLead(chatId, leadData); }
             catch (e) { console.error('❌ Erro ao salvar estado da conversa:', e.message); }
         }
@@ -1598,8 +1657,15 @@ function parsePayload(body) {
     try {
         // Spec 0008: fora do horario do Comercial o ticket com dono passa, com o
         // dono junto; quem decide e o atendimento, que sabe se o lead veio da LP.
-        const manterComDono = PLANTAO_LP && !relogioDoPlantao.comercialAtende(Date.now());
+        // Numero de teste (spec 0010): passa a qualquer hora; os outros voltam a
+        // ser descartados aqui no horario do Comercial, como antes.
+        const foraDoHorario = !relogioDoPlantao.comercialAtende(Date.now());
+        const manterComDono = PLANTAO_LP && (foraDoHorario || PLANTAO_TESTE_CONTATOS.length > 0);
         const r = acl.traduzir(body, { ignorarGrupos: IGNORAR_GRUPOS, soPendentes: IA_SO_PENDENTES, manterComDono });
+        if (r.aceita && r.ticketUserId && !foraDoHorario && !ehContatoDeTeste(r.chatId)) {
+            console.log(`Descartado [${MOTIVOS.TICKET_ASSUMIDO}]: ticket com atendente no horario do Comercial`);
+            return null;
+        }
         if (r.aceita) {
             const { aceita: _aceita, ...mensagem } = r;
             return mensagem;
@@ -1848,7 +1914,8 @@ function diagPlantao() {
         comercial: hhmm(relogioDoPlantao.ABRE) + '-' + hhmm(relogioDoPlantao.FECHA),
         comercialAtendeAgora: relogioDoPlantao.comercialAtende(agora),
         inicioDoPlantao: new Date(relogioDoPlantao.inicioDoPlantao(agora)).toISOString(),
-        proximaAbertura: new Date(relogioDoPlantao.proximaAbertura(agora)).toISOString()
+        proximaAbertura: new Date(relogioDoPlantao.proximaAbertura(agora)).toISOString(),
+        contatosDeTeste: PLANTAO_TESTE_CONTATOS.length
     };
 }
 
