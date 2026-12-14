@@ -119,7 +119,7 @@ const ofertaDeHorarios = require('./src/domain/agendamento/OfertaDeHorarios');
 const convite = require('./src/domain/agendamento/ConviteDaReuniao');
 const { decidirParada, respostaInstantanea } = require('./src/domain/atendimento/RegrasDeParada');
 const retomadas = require('./src/domain/atendimento/Retomadas');
-const { estaEmExpediente, ehFeriadoIso, proximoExpedienteDepoisDoFechamento } = require('./horario');
+const { estaEmExpediente, ehFeriadoIso, proximoExpedienteDepoisDoFechamento, fimDoExpedienteDeHoje } = require('./horario');
 const plantaoDaLP = require('./src/domain/atendimento/PlantaoDaLP');
 const conversaJaAberta = require('./src/domain/atendimento/ConversaJaAberta');
 const relogioDoPlantao = plantaoDaLP.criarPlantao({
@@ -177,6 +177,12 @@ function expedientePara(chatId) {
     const real = estaEmExpediente();
     if (!real.aberto || !ehContatoDeTeste(chatId)) return real;
     return { aberto: false, motivo: 'teste', proximoExpediente: proximoExpedienteDepoisDoFechamento() };
+}
+// Spec 0011: de onde a agenda procura horarios. Com o expediente fechado por
+// teste, a partir do fim do expediente de hoje: nada de "hoje as 14h40" junto
+// com "o time volta amanha".
+function inicioDaAgenda(exp) {
+    return exp && exp.motivo === 'teste' ? fimDoExpedienteDeHoje() : new Date();
 }
 
 // =============================================================
@@ -824,7 +830,7 @@ async function tratarAgendamento(chatId, leadData, texto, extraido, exp) {
         const slots = leadData.slotsOferecidos || [];
         const escolha = ofertaDeHorarios.interpretarEscolha(texto, slots, extraido || {});
         let slot = escolha && escolha.indice !== undefined ? slots[escolha.indice] : null;
-        if (escolha && escolha.pedido) slot = await horarioLivrePedido(escolha.pedido);
+        if (escolha && escolha.pedido) slot = await horarioLivrePedido(escolha.pedido, exp);
         if (slot && ofertaDeHorarios.slotVencido(slot)) {
             // Oferta antiga (o lead respondeu horas depois): nunca agenda horario
             // que ja passou. Oferece de novo.
@@ -858,9 +864,9 @@ async function tratarAgendamento(chatId, leadData, texto, extraido, exp) {
 
 // Horario pedido pelo lead que nao estava na oferta ("pode ser as 16h?"):
 // o primeiro horario livre compativel nos proximos dias uteis, ou null.
-async function horarioLivrePedido(pedido) {
+async function horarioLivrePedido(pedido, exp) {
     try {
-        const livres = await cal.horariosLivres({ dias: 5, max: 60 });
+        const livres = await cal.horariosLivres({ dias: 5, max: 60, aPartirDe: inicioDaAgenda(exp) });
         const compativeis = ofertaDeHorarios.filtrarPorPedido(livres, pedido);
         return compativeis.length ? livres[compativeis[0]] : null;
     } catch (e) {
@@ -962,7 +968,7 @@ async function agendarHorario(chatId, leadData, texto, s) {
 // Retorna false sem enviar nada se a agenda falhar ou não tiver horário.
 async function oferecerHorarios(chatId, leadData, exp, texto, prefixo = '') {
     let livres = [];
-    try { livres = await cal.horariosLivres({ dias: 5, max: 20 }); }
+    try { livres = await cal.horariosLivres({ dias: 5, max: 20, aPartirDe: inicioDaAgenda(exp) }); }
     catch (e) { await avisarFalhaDeAgenda(e); return false; }
     const slots = ofertaDeHorarios.escolherDoisHorarios(livres.filter(s => !ofertaDeHorarios.slotVencido(s)));
     if (!slots.length) return false; // sem horários → fluxo normal (coleta preferência)

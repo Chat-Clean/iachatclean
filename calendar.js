@@ -17,6 +17,8 @@
 
 const { google } = require('googleapis');
 const grade = require('./src/domain/agendamento/GradeDeHorarios');
+// Spec 0011: os mesmos feriados do expediente (nacionais fixos + FERIADOS).
+const { ehFeriadoIso } = require('./horario');
 
 const TZ = 'America/Recife'; // Natal-RN, UTC-3 fixo (sem horário de verão)
 const OFFSET = '-03:00';
@@ -77,8 +79,9 @@ function rotuloSlot(date) {
     return `${dia} ${dm} às ${hh}h${mm === '00' ? '' : mm}`;
 }
 
-// Gera os slots candidatos (dias úteis, janela AGENDA_INICIO..AGENDA_FIM) a
-// partir de agora. A grade de minutos vem do domínio, que é onde ela é testada.
+// Gera os slots candidatos (dias úteis, sem fim de semana nem feriado, janela
+// AGENDA_INICIO..AGENDA_FIM) a partir de `aPartirDe`. A grade de minutos vem do
+// domínio, que é onde ela é testada.
 function gerarCandidatos({ dias, aPartirDe }) {
     const minutosDoDia = grade.gerarMinutosDoDia({
         inicioMin: INICIO_MIN,
@@ -91,12 +94,13 @@ function gerarCandidatos({ dias, aPartirDe }) {
 
     const slots = [];
     let uteis = 0;
-    for (let i = 0; i < dias + 5 && uteis < dias; i++) {
+    // Folga para atravessar fins de semana e feriados (Natal e Ano Novo juntos).
+    for (let i = 0; i < dias + 10 && uteis < dias; i++) {
         const d = new Date(aPartirDe.getTime() + i * 86400000);
         const wd = diaSemanaNatal(d);
-        if (wd === 'Sat' || wd === 'Sun') continue;
-        uteis++;
         const ymd = ymdNatal(d);
+        if (wd === 'Sat' || wd === 'Sun' || ehFeriadoIso(ymd)) continue;
+        uteis++;
         for (const mins of minutosDoDia) {
             const start = slotNatal(ymd, Math.floor(mins / 60), mins % 60);
             const end = new Date(start.getTime() + DURACAO_MIN * 60000);
