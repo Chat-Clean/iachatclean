@@ -56,10 +56,12 @@ function conferirVendedores(configurados, usuarios) {
 
 // Cada grupo de lead tem o proprio rodizio, para os dois vendedores receberem
 // a mesma quantidade de formularios completos, de incompletos e de leads sem
-// formulario. O caminho vem da spec 0004 (lead.formulario.caminho).
+// formulario. O caminho vem da spec 0004 (lead.formulario.caminho); o da
+// pagina do numero (spec 0013) tem rodizio proprio.
 const GRUPOS = Object.freeze({
     completo: { chave: 'formulario-completo', rotulo: 'formulario completo' },
     incompleto: { chave: 'formulario-incompleto', rotulo: 'formulario incompleto' },
+    paginaDoNumero: { chave: 'pagina-do-numero', rotulo: 'pagina do numero' },
     semFormulario: { chave: 'sem-formulario', rotulo: 'sem formulario' }
 });
 
@@ -67,6 +69,7 @@ function grupoDoLead(lead) {
     const caminho = lead && lead.formulario && lead.formulario.caminho;
     if (caminho === 'completo') return GRUPOS.completo;
     if (caminho === 'parcial') return GRUPOS.incompleto;
+    if (caminho === 'redirecionamento') return GRUPOS.paginaDoNumero;
     return GRUPOS.semFormulario;
 }
 

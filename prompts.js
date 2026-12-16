@@ -136,6 +136,8 @@ CAMPOS PARA EXTRAIR (omita o campo quando o cliente não informou):
 - volume: volume de atendimentos por dia ou por mês (ex.: "300 por mês", "uns 50 por dia", "muito", "pouco"). Retorne como o cliente disse.
 - dor: o maior desafio/dor que ele relatou (ex.: "demora pra responder", "perco lead à noite", "equipe sobrecarregada", "bagunça no atendimento").
 - urgencia: QUANDO ele quer começar, como ele disse (ex.: "agora", "essa semana", "mês que vem", "só pesquisando por enquanto").
+- cargo: o cargo ou papel dele na empresa, como ele disse (ex.: "dono", "sócio", "gerente", "coordenador", "atendente", "vendedor"). Autônomo = "autônomo".
+- semEmpresa: true SOMENTE se ele disser que NÃO tem empresa nem trabalha atendendo clientes por conta própria (ex.: "não tenho empresa", "ainda vou abrir", "é pra uso pessoal"). Autônomo que atende clientes NÃO é semEmpresa.
 - decisor: quem decide, como ele disse (ex.: "ele mesmo", "ele e o sócio", "o gestor"). Se ele trabalha por conta própria, retorne "ele mesmo".
 - duvidaPrincipal: a principal dúvida ou necessidade que o cliente trouxe sobre a ChatClean, curta e com as palavras dele (ex.: "quer saber o preço", "quer automatizar o WhatsApp com a equipe"). Senão null.
 - duvidaParaEspecialista: true se o cliente perguntou PREÇO, teste grátis, aplicativo, ou uma integração/funcionalidade específica que só o especialista confirma com certeza.
@@ -156,7 +158,7 @@ CAMPOS PARA EXTRAIR (omita o campo quando o cliente não informou):
 - aceitouHorario: true se o assistente ofereceu horários e o cliente aceitou sem dizer qual ("pode ser", "fechado", "ok"). Senão false.
 - recusouReuniao: true SOMENTE se o assistente ofereceu horários de reunião e o cliente recusou ou disse que não quer/não precisa marcar agora (ex.: "não quero reunião", "não precisa marcar", "prefiro não", "agora não", "depois eu vejo isso"). Se ele só fez uma pergunta ou ainda está decidindo, retorne false.
 - objecao: se a mensagem contiver uma objeção clara, retorne UM de: "preco", "quer_material" (pede material, apresentação, PDF ou catálogo em vez de conversar), "sem_tempo", "ja_usa_outra" (já usa outra ferramenta, CRM ou sistema de atendimento), "concorrente_barato", "ia_robotica", "publico_mais_velho", "ja_tenho_whatsapp", "medo_de_nao_funcionar", "preciso_pensar" (vou pensar, depois eu vejo, vou ver com calma). Senão null.
-- correcao: lista (array) dos campos que o cliente está EXPLICITAMENTE corrigindo ou atualizando em relação ao que já disse antes (ex.: "na verdade a empresa é X" → ["empresa"]; "corrigindo, somos de São Paulo" → ["cidadeEstado"]; "me confundi, é energia solar mesmo" → ["segmento"]). Use os nomes exatos: objetivo, nome, empresa, segmento, equipe, cidadeEstado, canais, volume, dor, duvidaPrincipal, urgencia, decisor. Retorne [] quando não houver correção — só marque quando o cliente sinalizar que está mudando algo já informado.
+- correcao: lista (array) dos campos que o cliente está EXPLICITAMENTE corrigindo ou atualizando em relação ao que já disse antes (ex.: "na verdade a empresa é X" → ["empresa"]; "corrigindo, somos de São Paulo" → ["cidadeEstado"]; "me confundi, é energia solar mesmo" → ["segmento"]). Use os nomes exatos: objetivo, nome, empresa, segmento, equipe, cidadeEstado, canais, volume, dor, duvidaPrincipal, urgencia, decisor, cargo. Retorne [] quando não houver correção — só marque quando o cliente sinalizar que está mudando algo já informado.
 
 REGRAS:
 - NUNCA confunda saudação com nome.
@@ -182,6 +184,13 @@ Responda APENAS com JSON válido, sem comentários e sem crases. Inclua SÓ os c
 // cumprimentar de novo.
 function linhaAbertura(form, proximoCampo, nomeDito = null, jaAberta = false) {
     const caminho = form && form.caminho;
+    // Spec 0013: veio da pagina do numero e quer o diagnostico. Triagem curta.
+    if (caminho === 'redirecionamento') {
+        const nome = nomeDito || (form && form.nome) || null;
+        const oi = nome ? `"Oi, ${String(nome).split(' ')[0]}! Tudo bem?"` : '"Oi! Tudo bem?"';
+        const pergunta = proximoCampo ? proximoCampo.pergunta : 'Pergunte quantas pessoas respondem o WhatsApp da empresa hoje.';
+        return `- Esta é a PRIMEIRA mensagem. O lead acabou de confirmar o WhatsApp na página da ChatClean para receber o diagnóstico do atendimento. Escreva 2 linhas curtas, cada uma vira um balão separado: (1) ${jaAberta ? 'uma reação curta ao que ele respondeu, SEM cumprimentar de novo' : oi + ' e, na mesma linha, que recebeu a confirmação e vai fazer umas perguntas rápidas pra montar o diagnóstico'}; (2) a primeira pergunta, uma só. Assunto da pergunta: ${pergunta} PROIBIDO texto institucional, "como posso te ajudar?", promessa de resultado, preço e falar de reunião.`;
+    }
     if (caminho !== 'completo' && caminho !== 'parcial') {
         const oiSemInfo = jaAberta
             ? 'uma reação curta ao que ele respondeu, SEM cumprimentar (a mensagem automática já cumprimentou); se ele perguntou algo, responda curto'
@@ -273,6 +282,7 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
         leadData.volume ? 'Volume: ' + leadData.volume : null,
         leadData.dor ? 'Dor: ' + leadData.dor : null,
         leadData.decisor ? 'Quem decide: ' + leadData.decisor : null,
+        leadData.cargo ? 'Cargo: ' + leadData.cargo : null,
         leadData.urgencia ? 'Quando quer começar: ' + leadData.urgencia : null,
         leadData.duvidaPrincipal ? 'Dúvida principal: ' + leadData.duvidaPrincipal : null,
         leadData.horarioPreferido ? 'Horário preferido p/ reunião: ' + leadData.horarioPreferido : null
@@ -300,6 +310,7 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
     // Abertura sem formulario: a pergunta e a do passo 1; a do funil (empresa)
     // fica para a proxima mensagem, senao saem duas perguntas juntas.
     const caminhoForm = leadData.formulario && leadData.formulario.caminho;
+    const triagemDoNumero = caminhoForm === 'redirecionamento';
     // Spec 0009: a automacao ja falou antes da primeira resposta da IA.
     const jaEnviadas = isInicioConversa ? mensagensAutomaticas(leadData.conversationHistory) : [];
     const conversaJaAberta = jaEnviadas.length > 0;
@@ -334,7 +345,10 @@ ${linhaObjecao(leadData, objecaoAtiva)}
 ${leadData.naoEntendeuAgora ? '- ATENÇÃO: o cliente sinalizou que NÃO ENTENDEU ou que foi mal interpretado. NÃO repita a mesma pergunta com outras palavras — isso é o que mais faz o cliente desistir. Reconheça em poucas palavras, e então REFORMULE de forma mais simples e concreta, ou responda diretamente o que ele parece estar querendo saber.' : ''}
 ${perguntasFeitas.length ? '- Perguntas que você JÁ fez nesta conversa: ' + perguntasFeitas.map(p => '"' + p + '"').join('; ') + '. NÃO repita nenhuma delas, nem trocando poucas palavras. Se ainda faltar uma dessas informações, pergunte por outro ângulo, curto e ligado ao que o cliente acabou de contar, ou apenas comente o que ele disse.' : ''}
 ${leadData.ofertaDeReuniaoEmSeguida ? '- Logo depois desta mensagem o SISTEMA vai oferecer dois horários de reunião com um especialista. Responda a dúvida do cliente em poucas palavras e NÃO termine com pergunta nem cite horário. Se ele perguntou preço, diga que o valor depende de quantas pessoas atendem e do que ele quer automatizar, e que o especialista monta a proposta certa pra ele na reunião. Se perguntou teste, aplicativo ou integração e você não tem certeza, diga que o especialista mostra isso na reunião. Se perguntou como contratar ou começar, diga que o primeiro passo é uma conversa rápida com um especialista.' : ''}
-${leadData.duvidaParaEspecialistaAgora && !leadData.ofertaDeReuniaoEmSeguida ? '- O cliente perguntou algo que só o especialista confirma (preço, teste, aplicativo ou integração específica). Diga que o especialista mostra isso numa conversa rápida e pergunte se pode deixar essa conversa marcada. Nunca passe valor.' : ''}
+${leadData.duvidaParaEspecialistaAgora && !leadData.ofertaDeReuniaoEmSeguida ? (triagemDoNumero
+    ? '- O cliente perguntou algo que só o especialista confirma (preço, teste, aplicativo ou integração específica). Diga que o especialista que vai falar com ele mostra isso, logo depois destas perguntas rápidas. Nunca passe valor e NÃO ofereça reunião.'
+    : '- O cliente perguntou algo que só o especialista confirma (preço, teste, aplicativo ou integração específica). Diga que o especialista mostra isso numa conversa rápida e pergunte se pode deixar essa conversa marcada. Nunca passe valor.') : ''}
+${triagemDoNumero ? '- Este lead veio da página do número e está numa TRIAGEM CURTA (no máximo 4 perguntas). NÃO ofereça reunião nem horário e não pergunte quem decide nem quando quer começar: ao fim da triagem o sistema avisa que um especialista vai chamá-lo.' : ''}
 ${usouNomeRecente ? '- IMPORTANTE: você JÁ chamou o cliente pelo nome nas mensagens recentes. NÃO use o nome dele nesta resposta.' : ''}
 
 Escreva UMA única mensagem de WhatsApp, curta (máx. 3 linhas, uma pergunta só), seguindo todas as regras do sistema. Feche com o próximo passo${leadData.ofertaDeReuniaoEmSeguida ? ' (aqui, o próximo passo são os horários que o sistema manda em seguida)' : ''}. Não escreva rótulos nem coloque o próximo passo entre colchetes.`;

@@ -16,7 +16,8 @@ const MAX_PERGUNTAS = 4;
 
 // Nunca PERGUNTADOS, mas capturados quando o cliente fala por conta propria:
 // alimentam o gancho de case, a nota da equipe e o nome usado na conversa.
-const CAMPOS_SO_CAPTURA = ['nome', 'empresa', 'duvidaPrincipal', 'objetivo', 'cidadeEstado', 'canais', 'volume'];
+// cargo: perguntado so na triagem da pagina do numero (spec 0013).
+const CAMPOS_SO_CAPTURA = ['nome', 'empresa', 'duvidaPrincipal', 'objetivo', 'cidadeEstado', 'canais', 'volume', 'cargo'];
 
 const CAMPOS_APLICAVEIS = [...CAMPOS, ...CAMPOS_SO_CAPTURA];
 
@@ -64,17 +65,21 @@ function camposDesistidos(leadData, max = MAX_TENTATIVAS) {
 // State machine: retorna o próximo campo a coletar (com a instrução p/ o modelo)
 // ou null quando a qualificação está completa (marca leadData.qualificacaoCompleta).
 // Um campo já insistido MAX_TENTATIVAS vezes é pulado — o funil segue em frente.
+// opcoes.campos e opcoes.perguntas trocam o roteiro (spec 0013: triagem da
+// pagina do numero); sem eles, o funil de sempre.
 function determinarProximoCampo(leadData, opcoes = {}) {
     const max = opcoes.maxTentativas || MAX_TENTATIVAS;
     const limite = opcoes.maxPerguntas || MAX_PERGUNTAS;
+    const campos = opcoes.campos || CAMPOS;
+    const perguntas = opcoes.perguntas || PERGUNTAS;
     if (perguntasFeitas(leadData) >= limite) {
         leadData.qualificacaoCompleta = true;
         return null;
     }
-    for (const campo of CAMPOS) {
+    for (const campo of campos) {
         if (leadData[campo]) continue;
         if (campoDesistido(leadData, campo, max)) continue;
-        return { campo, pergunta: PERGUNTAS[campo] };
+        return { campo, pergunta: perguntas[campo] };
     }
     leadData.qualificacaoCompleta = true;
     return null;

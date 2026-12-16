@@ -16,13 +16,16 @@
 
 const FUNIS = {
     chatclean_lp_quiz: 'LP principal (diagnóstico)',
-    chatclean_lp_black: 'LP Black November'
+    chatclean_lp_black: 'LP Black November',
+    chatclean_lp_redirect: 'página do número (confirmou o WhatsApp)'
 };
+const FUNIL_DO_NUMERO = 'chatclean_lp_redirect';
 
 const ATENDENTES = {
     '1': 'só ele atende',
     '2-5': '2 a 5 pessoas atendendo',
     '6-10': '6 a 10 pessoas atendendo',
+    '11+': 'mais de 10 pessoas atendendo',
     '11-20': '11 a 20 pessoas atendendo',
     '21+': 'mais de 20 pessoas atendendo'
 };
@@ -51,7 +54,13 @@ const DOR = {
     falta_organizacao: 'perde clientes por falta de organização',
     quero_automatizar: 'quer automatizar parte do atendimento',
     fora_horario: 'perde quem chama fora do horário',
-    base_parada: 'tem uma base de contatos parada'
+    base_parada: 'tem uma base de contatos parada',
+    // Opcoes da LP desde 16/12
+    ver_atendimento: 'quer saber o que acontece no atendimento',
+    demora_whatsapp: 'perde cliente por demora no WhatsApp',
+    ia_atendimento: 'quer colocar IA para atender os clientes',
+    disparo_base: 'quer fazer disparos em massa para a base de clientes',
+    api_oficial: 'quer o WhatsApp oficial da empresa, sem risco de bloqueio'
 };
 
 // Cargo (LP principal desde 02/12). Dono e autonomo respondem "quem decide".
@@ -91,18 +100,52 @@ function respostasDaMeta(respostas) {
         .slice(0, 6);
 }
 
+// Perguntas do formulario nativo que a Growth usa (funcionarios, dor, empresa):
+// a resposta vira o campo do funil, para a IA nao perguntar de novo.
+/** @type {{ re: RegExp, campo: string }[]} */
+const CAMPO_DA_PERGUNTA_DA_META = [
+    { re: /empresa|neg[oó]cio|instagram/i, campo: 'empresa' },
+    { re: /funcion[aá]rio|atendente|pessoas|equipe|colaborador/i, campo: 'equipe' },
+    { re: /\bdor\b|desafio|problema|dificuldade|resolver|urg[eê]ncia/i, campo: 'dor' }
+];
+/** @returns {Record<string, string>} */
+function camposDaMeta(respostas) {
+    /** @type {Record<string, string>} */
+    const campos = {};
+    for (const [pergunta, resposta] of respostas) {
+        const achou = CAMPO_DA_PERGUNTA_DA_META.find((c) => c.re.test(pergunta));
+        if (achou && !campos[achou.campo]) campos[achou.campo] = resposta;
+    }
+    return campos;
+}
+
 // JSON da funcao -> leitura do lead. Sempre devolve um objeto com `caminho`.
 function lerFormulario(dados) {
     if (!dados || typeof dados !== 'object') return { caminho: 'sem_info' };
 
     if (dados.fonte === 'meta') {
+        const respostasLivres = respostasDaMeta(dados.respostas);
         return {
             caminho: 'completo',
             fonte: 'meta',
             quando: texto(dados.quando) || null,
             origem: 'formulário do anúncio na Meta' + (texto(dados.formulario) ? ` ("${texto(dados.formulario)}")` : ''),
             nome: nomeDoFormulario(dados.nome),
-            respostasLivres: respostasDaMeta(dados.respostas)
+            ...camposDaMeta(respostasLivres),
+            respostasLivres
+        };
+    }
+
+    // Pagina do numero (spec 0013): so o WhatsApp foi deixado, a triagem e na
+    // conversa. Ja triado antes (qualificado ou nao): segue como lead comum.
+    if (dados.funil === FUNIL_DO_NUMERO) {
+        if (dados.stage !== 'partial') return { caminho: 'sem_info' };
+        return {
+            caminho: 'redirecionamento',
+            fonte: 'lp',
+            quando: texto(dados.quando) || null,
+            origem: FUNIS[FUNIL_DO_NUMERO],
+            nome: nomeDoFormulario(dados.nome)
         };
     }
 
@@ -129,6 +172,8 @@ function lerFormulario(dados) {
 // Itens do formulario para mostrar ao modelo e na nota ("Equipe: 2 a 5 ...").
 function respostasDoFormulario(form) {
     if (!form) return [];
+    // Meta: as respostas como o lead deu; empresa, equipe e dor sairam delas.
+    if (form.fonte === 'meta') return form.respostasLivres || [];
     const itens = [
         form.empresa ? ['Empresa', form.empresa] : null,
         form.cargo ? ['Cargo', form.cargo] : null,
