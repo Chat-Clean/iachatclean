@@ -47,7 +47,38 @@ function criarBuscaDeFormulario({ url, chave, prazoMs = PRAZO_PADRAO_MS, fetchFn
         }
     }
 
-    return { ativo, buscar };
+    // Spec 0013: evento da pagina do numero (chegou, qualificado, desqualificado)
+    // na funcao ia_redirect_registrar. Devolve o lead_id ou null; nunca lanca.
+    async function registrarNumero(whatsapp, evento, dados = {}) {
+        if (!ativo || !whatsapp || !evento) return null;
+        const controle = new AbortController();
+        const timer = setTimeout(() => controle.abort(), prazoMs);
+        try {
+            const r = await fetchFn(`${base}/rest/v1/rpc/ia_redirect_registrar`, {
+                method: 'POST',
+                headers: {
+                    apikey: chave,
+                    Authorization: `Bearer ${chave}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ p_whatsapp: String(whatsapp), p_evento: String(evento), p_dados: dados || {} }),
+                signal: controle.signal
+            });
+            if (!r.ok) {
+                aviso(`Pagina do numero: Supabase respondeu ${r.status} ao registrar "${evento}".`);
+                return null;
+            }
+            const id = await r.json();
+            return typeof id === 'string' && id ? id : null;
+        } catch (e) {
+            aviso(`Pagina do numero: ${e.name === 'AbortError' ? 'passou de ' + prazoMs + 'ms' : e.message} ao registrar "${evento}".`);
+            return null;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    return { ativo, buscar, registrarNumero };
 }
 
 module.exports = { criarBuscaDeFormulario };

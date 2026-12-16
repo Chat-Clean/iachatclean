@@ -291,6 +291,16 @@ const buscaFormulario = criarBuscaDeFormulario({
     chave: process.env.SUPABASE_IA_KEY,
     aviso: (m) => console.warn('📋 ' + m)
 });
+// Spec 0013: pagina do numero. Triagem curta na conversa; o qualificado vai ao
+// webhook da Growth pela funcao ia_redirect_registrar, sem rodizio de vendedor.
+const triagemNumero = require('./src/domain/atendimento/TriagemDoNumero');
+// Proxima pergunta: a da triagem para o lead da pagina do numero, a do funil
+// para os outros.
+function proximoCampoDo(leadData) {
+    return triagemNumero.ehLeadDoNumero(leadData)
+        ? triagemNumero.proximaPergunta(leadData, determinarProximoCampo)
+        : determinarProximoCampo(leadData);
+}
 function montarResumo(leadData, chatId, opcoes = {}) {
     return montarNota(leadData, chatId, { ...opcoes, departamento: opcoes.departamento || DEPARTAMENTOS.comercial });
 }
@@ -314,7 +324,9 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
 
     // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente).
     // Repasse ao Comercial: o ticket já cai com o vendedor da vez (spec 0006).
-    const vendedor = departamento === DEPARTAMENTOS.comercial ? await distribuidor.escolher(leadData, chatId) : null;
+    // Spec 0013: lead da pagina do numero e distribuido pela Growth, nao aqui.
+    const vendedor = departamento === DEPARTAMENTOS.comercial && !triagemNumero.ehLeadDoNumero(leadData)
+        ? await distribuidor.escolher(leadData, chatId) : null;
     const notaOk = await ccPush(chatId, {
         body: resumo, onlyNote: true, note: { body: resumo },
         ...(vendedor ? { userId: vendedor.userId, forceTicketToUser: true } : {})
@@ -377,7 +389,7 @@ function agendarFollowUpReativacao(leadData) {
 // A retomada e escrita pela IA, ligada ao que o lead contou, e passa pela
 // mesma guarda da resposta. Falha ou violacao cai no texto pronto.
 async function gerarRetomada(leadData, n) {
-    const proximo = determinarProximoCampo({ ...leadData });
+    const proximo = proximoCampoDo({ ...leadData });
     const final = retomadas.ehUltimaRetomada(n);
     const padrao = retomadas.retomadaPadrao(n, proximo && proximo.campo);
     if (final) return padrao;
@@ -788,6 +800,24 @@ async function encaminhar(chatId, leadData, departamento, mensagemCliente, histo
     leadData.followUpDueAt = null;
 }
 
+// Spec 0013: fim da triagem da pagina do numero. Manda a ultima mensagem,
+// registra no Supabase (o lp-forms-crm manda o qualificado ao webhook da
+// Growth) e deixa a nota no ticket, sem transferir para vendedor.
+async function concluirTriagemDoNumero(chatId, leadData, texto, resultado, exp, usuarioNoHistorico = false) {
+    const msg = triagemNumero.textoFinal(resultado, leadData, exp);
+    await enviarMensagensQuebradas(chatId, msg);
+    if (!usuarioNoHistorico) leadData.conversationHistory.push({ role: 'user', content: texto });
+    leadData.conversationHistory.push({ role: 'assistant', content: msg });
+    const evento = resultado.qualificado ? 'qualificado' : 'desqualificado';
+    const leadId = await buscaFormulario.registrarNumero(chatId, evento, triagemNumero.dadosDoRegistro(leadData, resultado));
+    const nota = triagemNumero.notaDoTicket(leadData, resultado);
+    await ccPush(chatId, { body: nota, onlyNote: true, note: { body: nota } });
+    leadData.triagemNumero = { ...(leadData.triagemNumero || {}), resultado: evento, motivo: resultado.motivo, em: Date.now(), leadId };
+    leadData.finalizado = true;
+    leadData.followUpDueAt = null;
+    console.log(`${chatId}: triagem da pagina do numero ${evento}${resultado.motivo ? ' (' + resultado.motivo + ')' : ''}${leadId ? ', registrada como ' + leadId : ', SEM registro no Supabase'}.`);
+}
+
 // =============================================================
 //  AGENDAMENTO (Google Calendar) — inerte se não configurado.
 //  Retorna true se já tratou o turno (o chamador deve dar return).
@@ -1099,6 +1129,17 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             if (!buscouAgora) aplicarFormulario(leadData, lerFormulario(await buscaFormulario.buscar(chatId)));
             console.log(`▶️ ${chatId} clicou em Continuar — formulario ${leadData.formulario ? leadData.formulario.caminho : 'sem_info'}: retomando o que falta.`);
         }
+        // Spec 0013: pagina do numero. Sem registro no Supabase, a frase que a
+        // pagina poe na mensagem identifica o lead. A chegada para o template de
+        // recepcao (lp-forms-crm) e entra na planilha.
+        if (leadData.conversationHistory.length === 0 && triagemNumero.marcarPelaMensagem(leadData, texto)) {
+            console.log(`${chatId}: pagina do numero reconhecida pela mensagem (sem registro no Supabase).`);
+        }
+        if (triagemNumero.ehLeadDoNumero(leadData) && !leadData.triagemNumero) {
+            leadData.triagemNumero = { desde: Date.now() };
+            console.log(`${chatId}: lead da pagina do numero; triagem curta na conversa.`);
+            buscaFormulario.registrarNumero(chatId, 'chegou', {}).catch(() => {});
+        }
         // Spec 0008: quem fala com o lead agora. Lead da LP no horario do
         // Comercial fica com os vendedores; fora dele a IA atende (plantao).
         // Organico segue como sempre: atende sem dono, calado com dono.
@@ -1205,6 +1246,19 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             if (await tratarEmailDoConvite(chatId, leadData, texto)) return;
         }
 
+        // Spec 0013: desqualificado na triagem da pagina do numero. Uma resposta
+        // curta e depois silencio; quem quiser falar com ele assume o ticket.
+        if (leadData.finalizado && leadData.triagemNumero && leadData.triagemNumero.resultado === 'desqualificado') {
+            if (!leadData.triagemNumero.respondeuDepois) {
+                leadData.triagemNumero.respondeuDepois = true;
+                const curta = 'Combinado! Se precisar, é só chamar aqui.';
+                await enviarMensagem(chatId, curta);
+                leadData.conversationHistory.push({ role: 'user', content: texto });
+                leadData.conversationHistory.push({ role: 'assistant', content: curta });
+            }
+            return;
+        }
+
         // Lead já encaminhado → só tira dúvidas pontuais, sem refazer o funil
         if (leadData.finalizado) {
             const histExt = leadData.conversationHistory.slice(-4).map(h => ({
@@ -1221,7 +1275,8 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             // estar escolhendo um horário já oferecido. Antes disto a agenda nunca
             // era consultada aqui e o lead ouvia "o especialista já vai falar com
             // você e combinar o horário".
-            if (cal.configurado() && !leadData.reuniaoAgendada) {
+            // Spec 0013: o qualificado da pagina do numero espera o vendedor da Growth.
+            if (cal.configurado() && !leadData.reuniaoAgendada && !triagemNumero.ehLeadDoNumero(leadData)) {
                 if (extraidoPos?.demonstrouInteresse) leadData.demonstrouInteresse = true;
                 if (extraidoPos && (leadData.aguardandoEscolhaSlot || pediuReuniaoAgora(extraidoPos)) &&
                     await tratarAgendamento(chatId, leadData, texto, extraidoPos, expedientePara(chatId))) return;
@@ -1336,11 +1391,19 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         const exp = expedientePara(chatId);
 
         // --- Extração ---
-        const proximoCampoAntes = determinarProximoCampo(leadData);
+        const proximoCampoAntes = proximoCampoDo(leadData);
         const historicoRecente = leadData.conversationHistory.slice(-6).map(h => ({
             role: h.role === 'user' ? 'user' : 'assistant', content: h.content
         }));
         const extraido = await extrairInformacoesComIA(texto, proximoCampoAntes?.campo, historicoRecente.slice(-4));
+
+        // Spec 0013: na pagina do numero, "nao tenho empresa" desqualifica pela
+        // triagem (com motivo para a Growth), nao pelo fecho de fora do perfil.
+        const numero = triagemNumero.ehLeadDoNumero(leadData);
+        if (numero && extraido && extraido.semEmpresa) {
+            leadData.semEmpresa = true;
+            extraido.foraDoPerfil = false;
+        }
 
         // Regras de parada (spec 0003): despedida, sem interesse, fora do perfil
         // e robo do outro lado. Vem antes de tudo: nada disso recebe reuniao.
@@ -1416,19 +1479,30 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         }
 
         // --- Próximo passo + resposta ---
-        const proximoCampoDepois = determinarProximoCampo(leadData);
+        const proximoCampoDepois = proximoCampoDo(leadData);
+
+        // Spec 0013: triagem da pagina do numero decidida (respondeu tudo, ou
+        // disse "so eu" ou "nao tenho empresa"): mensagem final e registro.
+        if (numero) {
+            const resultado = triagemNumero.avaliar(leadData, { acabou: !proximoCampoDepois });
+            if (resultado) {
+                await concluirTriagemDoNumero(chatId, leadData, texto, resultado, exp, usuarioNoHistorico);
+                return;
+            }
+        }
 
         // Sub-fluxo de agendamento (Google Calendar). Inerte se não configurado;
         // se tratou o turno (ofereceu horários ou agendou), encerra aqui.
         // Lead que acabou de dizer "nao": primeiro entender o motivo, sem reuniao.
-        if (!leadData.perguntarMotivoAgora && await tratarAgendamento(chatId, leadData, texto, extraido, exp)) return;
+        // Pagina do numero (spec 0013): sem reuniao, quem chama e o vendedor.
+        if (!numero && !leadData.perguntarMotivoAgora && await tratarAgendamento(chatId, leadData, texto, extraido, exp)) return;
 
         const respHist = leadData.conversationHistory.slice(-10).map(h => ({
             role: h.role === 'user' ? 'user' : 'assistant', content: h.content
         }));
         // Duvida ou atalho com pergunta junto: a resposta tira a dúvida sem puxar
         // outra pergunta, e a agenda vai logo depois, no mesmo turno.
-        const ofertaDepois = cal.configurado() && !leadData.perguntarMotivoAgora && ofertaDepoisDaResposta(leadData, extraido);
+        const ofertaDepois = !numero && cal.configurado() && !leadData.perguntarMotivoAgora && ofertaDepoisDaResposta(leadData, extraido);
         leadData.ofertaDeReuniaoEmSeguida = ofertaDepois;
         // "Vou pensar": uma tentativa so (playbook secao 04). A segunda vez nao insiste.
         leadData.pensarDeNovo = extraido?.objecao === 'preciso_pensar' && Boolean(leadData.pensarTentado);
