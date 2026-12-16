@@ -103,7 +103,7 @@ function textoFinal(resultado, lead, expediente) {
         const quando = expediente && expediente.aberto === false && expediente.proximoExpediente
             ? expediente.proximoExpediente
             : 'agora';
-        return `Perfeito${nome ? ', ' + nome : ''}! Já passei tudo pro nosso time.\nUm especialista da ChatClean vai te chamar ${quando} pelo WhatsApp dele, com o diagnóstico do seu atendimento.`;
+        return `Perfeito${nome ? ', ' + nome : ''}! Já passei tudo pro nosso time.\nUm especialista da ChatClean vai falar com você ${quando} por aqui, com o diagnóstico do seu atendimento.`;
     }
     if (resultado.motivo === 'atendentes_1') {
         return 'Obrigado por me contar! Hoje a ChatClean é feita pra empresas com uma equipe atendendo no WhatsApp, então pro seu momento ela não seria o melhor investimento.\nSe a equipe crescer, é só me chamar aqui.';
@@ -143,10 +143,12 @@ function dadosDoRegistro(lead, resultado) {
     };
 }
 
-function notaDoTicket(lead, resultado) {
-    const destino = resultado.qualificado
-        ? 'Vai para o webhook da Growth, que distribui ao vendedor. A IA não transferiu o atendimento.'
-        : 'Fica sem vendedor. Se quiser falar com ele, é só assumir o atendimento.';
+// `vendedor` e quem recebeu o atendimento no rodizio ({ nome }), ou null.
+function notaDoTicket(lead, resultado, vendedor = null) {
+    let destino;
+    if (!resultado.qualificado) destino = 'Fica sem vendedor. Se quiser falar com ele, é só assumir o atendimento.';
+    else if (vendedor && vendedor.nome) destino = `Qualificado: atendimento transferido para ${vendedor.nome}. O lead também foi enviado à Growth.`;
+    else destino = 'Qualificado, mas o rodízio não escolheu vendedor: o atendimento ficou na fila do Comercial. O lead também foi enviado à Growth.';
     return 'Página do número (triagem da IA)\n' + resumo(lead, resultado).split(' | ').join('\n') + '\n' + destino;
 }
 

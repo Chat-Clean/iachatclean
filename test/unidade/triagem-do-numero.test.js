@@ -8,6 +8,7 @@ const { criarBuscaDeFormulario } = require('../../src/infrastructure/supabase/fo
 const { determinarProximoCampo, aplicarCampos } = require('../../flow.js');
 const { promptResposta } = require('../../prompts.js');
 const { ehLeadDeFormulario } = require('../../src/domain/atendimento/PlantaoDaLP.js');
+const { grupoDoLead, GRUPOS } = require('../../src/domain/atendimento/DistribuicaoComercial.js');
 
 // Spec 0013: triagem da pagina do numero (forms.chatclean.com.br/confirmar/).
 const DO_NUMERO = { fonte: 'lp', funil: 'chatclean_lp_redirect', stage: 'partial', completo: false, quando: '2026-12-16T18:00:00Z' };
@@ -104,7 +105,7 @@ describe('resultado da triagem', () => {
         const lead = leadDoNumero({ nome: 'Ana Souza' });
         const dentro = triagem.textoFinal({ qualificado: true }, lead, { aberto: true });
         expect(dentro).toMatch(/Ana/);
-        expect(dentro).toMatch(/vai te chamar agora/);
+        expect(dentro).toMatch(/vai falar com você agora por aqui/);
         const fora = triagem.textoFinal({ qualificado: true }, lead, { aberto: false, proximoExpediente: 'amanhã às 9h' });
         expect(fora).toMatch(/amanhã às 9h/);
         expect(fora).not.toMatch(/agora/);
@@ -120,10 +121,23 @@ describe('resultado da triagem', () => {
         expect(triagem.dadosDoRegistro(lead, { qualificado: false, motivo: 'atendentes_1' })).toMatchObject({ nome: 'Bela', motivo: 'atendentes_1' });
     });
 
-    it('CA-015: a nota do ticket diz que a Growth distribui e que a IA nao transferiu', () => {
-        const nota = triagem.notaDoTicket(leadDoNumero({ equipe: '6 a 10' }), { qualificado: true, motivo: null });
+    it('CA-015: a nota do qualificado diz para quem foi transferido e que foi a Growth', () => {
+        const lead = leadDoNumero({ equipe: '6 a 10' });
+        const nota = triagem.notaDoTicket(lead, { qualificado: true, motivo: null }, { nome: 'Roni' });
+        expect(nota).toMatch(/^Página do número/);
+        expect(nota).toMatch(/transferido para Roni/);
         expect(nota).toMatch(/Growth/);
-        expect(nota).toMatch(/não transferiu/);
+        // Sem vendedor no rodizio, a nota avisa que ficou na fila.
+        expect(triagem.notaDoTicket(lead, { qualificado: true, motivo: null }, null)).toMatch(/fila do Comercial/);
+        // Desqualificado nunca fala em transferencia.
+        const desq = triagem.notaDoTicket(lead, { qualificado: false, motivo: 'atendentes_1' }, { nome: 'Roni' });
+        expect(desq).toMatch(/sem vendedor/);
+        expect(desq).not.toMatch(/Roni/);
+    });
+
+    it('CA-021: o lead do numero tem rodizio proprio entre os vendedores', () => {
+        expect(grupoDoLead(leadDoNumero())).toBe(GRUPOS.paginaDoNumero);
+        expect(GRUPOS.paginaDoNumero.chave).toBe('pagina-do-numero');
     });
 });
 

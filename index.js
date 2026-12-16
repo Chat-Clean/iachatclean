@@ -291,8 +291,9 @@ const buscaFormulario = criarBuscaDeFormulario({
     chave: process.env.SUPABASE_IA_KEY,
     aviso: (m) => console.warn('📋 ' + m)
 });
-// Spec 0013: pagina do numero. Triagem curta na conversa; o qualificado vai ao
-// webhook da Growth pela funcao ia_redirect_registrar, sem rodizio de vendedor.
+// Spec 0013: pagina do numero. Triagem curta na conversa; o qualificado cai com
+// o vendedor da vez (rodizio proprio) e vai ao webhook da Growth pela funcao
+// ia_redirect_registrar.
 const triagemNumero = require('./src/domain/atendimento/TriagemDoNumero');
 // Proxima pergunta: a da triagem para o lead da pagina do numero, a do funil
 // para os outros.
@@ -324,7 +325,8 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
 
     // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente).
     // Repasse ao Comercial: o ticket já cai com o vendedor da vez (spec 0006).
-    // Spec 0013: lead da pagina do numero e distribuido pela Growth, nao aqui.
+    // Spec 0013: o lead da pagina do numero e transferido em
+    // concluirTriagemDoNumero, so se qualificar.
     const vendedor = departamento === DEPARTAMENTOS.comercial && !triagemNumero.ehLeadDoNumero(leadData)
         ? await distribuidor.escolher(leadData, chatId) : null;
     const notaOk = await ccPush(chatId, {
@@ -802,7 +804,8 @@ async function encaminhar(chatId, leadData, departamento, mensagemCliente, histo
 
 // Spec 0013: fim da triagem da pagina do numero. Manda a ultima mensagem,
 // registra no Supabase (o lp-forms-crm manda o qualificado ao webhook da
-// Growth) e deixa a nota no ticket, sem transferir para vendedor.
+// Growth) e deixa a nota no ticket. O qualificado cai com o vendedor da vez
+// (Roni, Lucas...); o desqualificado fica sem dono.
 async function concluirTriagemDoNumero(chatId, leadData, texto, resultado, exp, usuarioNoHistorico = false) {
     const msg = triagemNumero.textoFinal(resultado, leadData, exp);
     await enviarMensagensQuebradas(chatId, msg);
@@ -810,8 +813,19 @@ async function concluirTriagemDoNumero(chatId, leadData, texto, resultado, exp, 
     leadData.conversationHistory.push({ role: 'assistant', content: msg });
     const evento = resultado.qualificado ? 'qualificado' : 'desqualificado';
     const leadId = await buscaFormulario.registrarNumero(chatId, evento, triagemNumero.dadosDoRegistro(leadData, resultado));
-    const nota = triagemNumero.notaDoTicket(leadData, resultado);
-    await ccPush(chatId, { body: nota, onlyNote: true, note: { body: nota } });
+    const vendedor = resultado.qualificado ? await distribuidor.escolher(leadData, chatId) : null;
+    const nota = triagemNumero.notaDoTicket(leadData, resultado, vendedor);
+    const notaOk = await ccPush(chatId, {
+        body: nota, onlyNote: true, note: { body: nota },
+        ...(vendedor ? { userId: vendedor.userId, forceTicketToUser: true } : {})
+    });
+    if (vendedor && notaOk) {
+        const fila = vendedor.vez ? `, ${vendedor.vez}º do grupo` : ', mesmo vendedor de antes';
+        console.log(`Atendimento transferido para ${vendedor.nome} (id ${vendedor.userId}) - lead ${chatId} - ${vendedor.grupo}${fila}`);
+    } else if (vendedor) {
+        console.warn(`Nao foi possivel transferir o atendimento de ${chatId} para ${vendedor.nome}: o Push falhou.`);
+        leadData.vendedorAtribuido = null;
+    }
     leadData.triagemNumero = { ...(leadData.triagemNumero || {}), resultado: evento, motivo: resultado.motivo, em: Date.now(), leadId };
     leadData.finalizado = true;
     leadData.followUpDueAt = null;

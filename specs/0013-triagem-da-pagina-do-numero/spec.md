@@ -10,13 +10,15 @@ organico, fazia o funil de cinco etapas e oferecia reuniao. A Growth quer outra 
 
 - uma triagem curta, com as mesmas perguntas do formulario da LP (quantas pessoas atendem,
   cargo, empresa ou @, o que quer resolver);
-- o qualificado vai para o webhook da Growth, que distribui ao vendedor (automacao deles no
-  Make). A IA nao transfere o atendimento nem usa o rodizio da spec 0006;
-- sem reuniao: quem chama o lead e o vendedor.
+- o qualificado e transferido para o vendedor da vez (Roni ou Lucas, rodizio da spec 0006 com
+  grupo proprio, `pagina-do-numero`), com a nota interna da triagem, e vai tambem para o
+  webhook da Growth;
+- sem reuniao: o vendedor assume a conversa no proprio ticket.
 
-Decisoes do Felix (16/12): a IA so manda o webhook, sem atribuir ao Roni ou ao Lucas.
-Qualificado = quatro respostas, com empresa e duas ou mais pessoas atendendo. "So eu" e "nao
-tenho empresa" desqualificam, como na LP.
+Decisoes do Felix (16/12): qualificado = quatro respostas, com empresa e duas ou mais pessoas
+atendendo. "So eu" e "nao tenho empresa" desqualificam, como na LP. No fim da triagem o
+qualificado vai para o Roni ou o Lucas com nota interna (revisto no mesmo dia: antes a IA so
+mandaria o webhook). O desqualificado fica sem dono.
 
 ## Como a IA reconhece o lead
 
@@ -47,18 +49,18 @@ o resumo e o motivo; o lp-forms-crm manda o qualificado ao webhook da Growth.
 | CA-012 | Triagem que acaba sem todas as respostas nao qualifica (`triagem_incompleta`) | teste |
 | CA-013 | A mensagem final nao promete atendente "agora" fora do horario e nao fala de reuniao | teste |
 | CA-014 | O registro leva respostas, resumo e motivo; nome do perfil so sem o nome dito | teste |
-| CA-015 | A nota no ticket diz que a Growth distribui e que a IA nao transferiu | teste |
+| CA-015 | A nota do qualificado diz para qual vendedor foi transferido e que foi a Growth; sem vendedor, que ficou na fila; a do desqualificado nao fala de transferencia | teste |
 | CA-016 | A abertura diz que ele confirmou o numero e ja faz a primeira pergunta | teste |
 | CA-017 | Codigos novos da LP (cinco dores, "Mais de 10") viram texto | teste |
 | CA-018 | Respostas do formulario nativo da Meta preenchem empresa, equipe e dor | teste |
 | CA-019 | `registrarNumero` chama `ia_redirect_registrar` e nunca derruba o atendimento | teste |
-| CA-020 | Lead do numero nunca recebe oferta de horario nem rodizio de vendedor | revisao do index.js e teste ponta a ponta |
+| CA-020 | Lead do numero nunca recebe oferta de horario; so o qualificado passa pelo rodizio, no fim da triagem | revisao do index.js e teste ponta a ponta |
+| CA-021 | O lead do numero tem rodizio proprio (`pagina-do-numero`), separado do da LP | teste |
 
 ## Fora de escopo
 
 - O template de recepcao (lead que confirmou e nao chamou em 10 min): e do lp-forms-crm, com o
   template do Felix (segredo `TEMPLATE_REDIRECT`).
-- A distribuicao ao vendedor: e da Growth, pelo webhook.
 - Mudar o funil do lead organico ou da LP.
 
 ## Riscos
