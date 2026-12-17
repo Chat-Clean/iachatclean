@@ -17,6 +17,7 @@ const { normalizarPhone } = require('../../../shared/telefone');
 const MensagemRecebida = require('../../../domain/mensageria/MensagemRecebida');
 const { MOTIVOS, descartar } = require('../../../domain/mensageria/MotivoDeDescarte');
 const { extrairFalaDoCliente, ehMensagemDeAnuncio } = require('./anuncio');
+const { ehEventoV2, traduzirV2 } = require('../v2/tradutorV2');
 
 const MAX_DESEMBRULHOS = 6; // teto para não girar em payload malformado
 
@@ -68,7 +69,15 @@ function normalizarCorpo(body) {
 
 // Resposta de botao ou lista do WhatsApp (ex.: "Continuar" do template de
 // formulario incompleto). O texto do botao vem no body e segue como texto.
-const TIPOS_DE_BOTAO = ['button', 'buttons_response', 'button_reply', 'template_button_reply', 'interactive', 'list_response', 'list_reply'];
+const TIPOS_DE_BOTAO = [
+    'button',
+    'buttons_response',
+    'button_reply',
+    'template_button_reply',
+    'interactive',
+    'list_response',
+    'list_reply'
+];
 
 function normalizarTipo(t) {
     const v = String(t || 'text').toLowerCase();
@@ -167,6 +176,9 @@ function traduzir(bruto, opcoes = {}) {
     const soPendentes = opcoes.soPendentes !== false;
     const manterComDono = opcoes.manterComDono === true;
     const body = normalizarCorpo(bruto);
+
+    // ChatClean V2 (Agent Bot): formato e regras próprios.
+    if (ehEventoV2(body)) return traduzirV2(body, { soPendentes });
 
     // O ChatClean marca o tipo de evento. Só mensagem nova vira turno.
     if (body && body.event && body.event !== 'NewMessage') {

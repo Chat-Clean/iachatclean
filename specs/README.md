@@ -38,3 +38,4 @@ specs/
 | [0010](0010-modo-teste-do-plantao/spec.md) | Modo teste do plantao: numero de teste sempre fora do horario, repasse pelo /repassar | em producao, testada em 14/12 |
 | [0011](0011-agenda-sem-feriado/spec.md) | Agenda sem feriado e, no numero de teste, a partir do fim do expediente de hoje | em producao |
 | [0012](0012-tempo-do-empresario/spec.md) | Confirmacao da reuniao diz que o tempo do empresario vale dinheiro (card DEV-242) | implementada |
+| [0013](0013-canal-v2/spec.md) | Canal do Agent Bot do ChatClean V2 (CCV2-140, #38) | validado localmente, sem ativação |

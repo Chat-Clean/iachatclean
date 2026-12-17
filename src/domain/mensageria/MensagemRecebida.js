@@ -30,6 +30,9 @@ const TIPOS_CONHECIDOS = Object.freeze(['text', 'image', 'audio', 'ptt', 'docume
  *   cliente (null quando não deu para recortar). O rastreio já saiu do texto.
  * @param {number|string|null} [campos.ticketUserId] Dono do ticket, quando o
  *   tradutor deixou passar ticket com dono (plantão da LP, spec 0008).
+ * @param {{ canal: 'v2', accountId: number, conversationId: number }|null} [campos.destino]
+ *   Para onde a resposta volta quando a mensagem chegou pelo ChatClean V2.
+ *   Null no ChatClean antigo, que recebe a resposta no corpo da requisição.
  */
 function criar(campos) {
     if (!campos || !campos.chatId) {
@@ -48,7 +51,8 @@ function criar(campos) {
         quotedText: campos.quotedText ?? null,
         nomeContato: campos.nomeContato ?? '',
         anuncio: campos.anuncio ? Object.freeze({ ...campos.anuncio }) : null,
-        ticketUserId: campos.ticketUserId ?? null
+        ticketUserId: campos.ticketUserId ?? null,
+        destino: campos.destino ? Object.freeze({ ...campos.destino }) : null
     });
 }
 
