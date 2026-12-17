@@ -1,0 +1,6 @@
+- [x] Reconciliar o tradutor e o cliente do PR 39 com a base atual.
+- [x] Conferir o cadastro do robô no V2 sem canal.
+- [x] Oferecer as duas rotas no mesmo serviço com autenticação e estado separados.
+- [x] Simular requisições concorrentes com o mesmo número e ID, configuração incompleta, reenvio e transferência.
+- [ ] Após revisão e autorização, publicar a versão compatível com a beta mantendo o V2 desativado.
+- [ ] Configurar as credenciais e a caixa autorizada e validar o V2 antes de qualquer piloto.

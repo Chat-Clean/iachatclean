@@ -30,7 +30,9 @@ if (REDIS_URL) {
     }
 }
 
-const leadKey      = (chatId) => `${PREFIX}:lead:${chatId}`;
+// Só os números da beta entram nas varreduras de retomada e plantão.
+const leadKey = (id) => id.startsWith('v2:') ? `${PREFIX}:${id}` : `${PREFIX}:lead:${id}`;
+const idsBetaEmMemoria = () => [...mem.keys()].filter(id => !id.startsWith('v2:'));
 const leadsListKey = `${PREFIX}:leads`;
 const lockKey      = (chatId) => `${PREFIX}:lock:${chatId}`;
 
@@ -106,10 +108,10 @@ async function scanLeadIds() {
             return ids;
         } catch (e) {
             console.error('❌ scanLeadIds:', e.message);
-            return [...mem.keys()];
+            return idsBetaEmMemoria();
         }
     }
-    return [...mem.keys()];
+    return idsBetaEmMemoria();
 }
 
 // Leads qualificados (histórico append-only)

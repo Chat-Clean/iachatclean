@@ -8,10 +8,6 @@ const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
-// Painéis low-code nem sempre deixam escolher o Content-Type: aceitar formulário
-// evita que o corpo chegue vazio e a mensagem seja descartada em silêncio.
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // =============================================================
 //  CONFIGURAÇÃO — ChatClean (Webhook de entrada + Push API de saída)
@@ -101,6 +97,11 @@ const RESET_INATIVIDADE = parseInt(process.env.RESET_INATIVIDADE_HORAS || '24', 
 const NOME_ESPECIALISTA = (process.env.NOME_ESPECIALISTA || '').trim();
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+const { criarClienteV2 } = require('./src/infrastructure/chatclean/v2/clienteV2');
+const { configurarV2, criarWebhookV2 } = require('./src/infrastructure/chatclean/v2/webhookV2');
+const canalV2 = configurarV2(process.env);
+const clienteV2 = canalV2 && criarClienteV2({ ...canalV2, http: axios });
 const { completar, completarNoPrazo } = criarCompletar({ cliente: openai, aviso: (m) => console.warn('🧠 ' + m) });
 
 const { EMPRESA_INFO, SEGMENTOS, DEPARTAMENTOS } = require('./data');
@@ -195,16 +196,41 @@ function inicioDaAgenda(exp) {
 // em vez de saírem pela Push API. Mensagens para outros números (EQUIPE_NUMERO)
 // continuam saindo normalmente por HTTP.
 const capturaCtx = new AsyncLocalStorage();
+const destinoV2 = () => capturaCtx.getStore()?.destino;
+const chaveConversa = ({ chatId, destino }) =>
+    destino ? `v2:${destino.accountId}:${destino.conversationId}` : chatId;
 // Espera antes de mandar pela Push API o resto de uma resposta quebrada, para a
 // primeira parte (que vai no corpo da requisicao) chegar antes.
 const PAUSA_ANTES_DO_RESTO_MS = 2000;
 
+// Lead que chegou pelo V2: a mensagem ou a nota vai para a conversa dele.
+async function enviarPeloV2(destino, payloadExtra) {
+    try {
+        if (!(await clienteV2.pendente(destino))) return false;
+        if (payloadExtra.onlyNote) {
+            await clienteV2.enviarNota(destino, (payloadExtra.note && payloadExtra.note.body) || payloadExtra.body);
+        } else {
+            await clienteV2.enviarMensagem(destino, payloadExtra.body);
+        }
+        return true;
+    } catch (e) {
+        console.error('Falha na entrega ao ChatClean V2', e.response?.status || e.code);
+        return false;
+    }
+}
+
 async function ccPush(number, payloadExtra = {}) {
+    const cap = capturaCtx.getStore();
+    if (cap?.destino) {
+        if (cap.chatId !== normalizarPhone(number)) return false;
+        const enviou = await enviarPeloV2(cap.destino, payloadExtra);
+        if (enviou && !payloadExtra.onlyNote) cap.enviadasPorPush += 1;
+        return enviou;
+    }
     // Resposta ao lead durante um turno síncrono: não sai por push, é devolvida
     // no corpo da requisição. Todo o resto — nota interna no ticket (onlyNote),
     // resumo para a equipe (outro número) e follow-up de reativação (fora de
     // qualquer requisição) — continua saindo normalmente pela Push API.
-    const cap = capturaCtx.getStore();
     // Resposta AO LEAD dentro de um turno — o que distingue de nota interna,
     // resumo para a equipe (outro numero) e follow-up fora de requisicao.
     const respostaAoLead = Boolean(
@@ -244,7 +270,7 @@ async function enviarMensagem(chatId, texto) {
 // Quebra a resposta em mensagens curtas (registro de WhatsApp), a menos que
 // seja um resumo/encaminhamento (mandado inteiro).
 async function enviarMensagensQuebradas(chatId, textoCompleto) {
-    if (/encaminhando|especialista|resumo|repassando/i.test(textoCompleto)) {
+    if (destinoV2() || /encaminhando|especialista|resumo|repassando/i.test(textoCompleto)) {
         await enviarMensagem(chatId, textoCompleto);
         return;
     }
@@ -311,6 +337,19 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
     const segNome = leadData.segmentoKey && SEGMENTOS[leadData.segmentoKey]
         ? SEGMENTOS[leadData.segmentoKey].nome : (leadData.segmento || 'Não informado');
     const resumo = montarResumo(leadData, chatId, opcoes);
+
+    // O V2 tem nota e transferência próprias. Não usar rodízio, Push nem histórico da beta.
+    const destino = destinoV2();
+    if (destino) {
+        if (!(await enviarPeloV2(destino, { onlyNote: true, body: resumo }))) return false;
+        try {
+            await clienteV2.passarParaEquipe(destino);
+            return true;
+        } catch (e) {
+            console.error('Falha ao transferir a conversa no V2', e.response?.status || e.code);
+            return false;
+        }
+    }
 
     // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente).
     // Repasse ao Comercial: o ticket já cai com o vendedor da vez (spec 0006).
@@ -807,7 +846,7 @@ async function avisarFalhaDeAgenda(erro) {
 
     const ehAuth = /invalid_grant|invalid_client|unauthorized|401|403/i.test(msg);
     const agora = Date.now();
-    if (!EQUIPE_NUMERO || agora - ultimoAvisoAgenda < AVISO_AGENDA_INTERVALO_MS) return;
+    if (destinoV2() || !EQUIPE_NUMERO || agora - ultimoAvisoAgenda < AVISO_AGENDA_INTERVALO_MS) return;
     ultimoAvisoAgenda = agora;
 
     const detalhe = ehAuth
@@ -935,7 +974,7 @@ async function agendarHorario(chatId, leadData, texto, s) {
         leadData.conversationHistory.push({ role: 'assistant', content: msg });
         // Cria a oportunidade no funil comercial (etapa "REUNIÃO MARCADA").
         // Best-effort: falha aqui NÃO impacta o agendamento nem o atendimento.
-        if (pipeline.configurado()) {
+        if (!destinoV2() && pipeline.configurado()) {
             if (leadData.contactId) {
                 // Nome do card = nome do lead (+ empresa) para bater o olho no
                 // Kanban. Sem nome dito, o do perfil do WhatsApp: o card é
@@ -1016,52 +1055,54 @@ async function aplicarParada(chatId, leadData, texto, parada, usuarioNoHistorico
     await enviarMensagem(chatId, parada.texto);
     leadData.conversationHistory.push({ role: 'assistant', content: parada.texto });
     console.log(`🔚 ${chatId}: conversa encerrada (${parada.motivo}).`);
-    if (parada.motivo === 'robo' && EQUIPE_NUMERO) {
+    if (!destinoV2() && parada.motivo === 'robo' && EQUIPE_NUMERO) {
         try { await ccPush(EQUIPE_NUMERO, { body: `⚠️ O contato ${chatId} parece ser outro robô (resposta automática). A IA respondeu uma vez e parou. Verificar manualmente.` }); } catch (_) {}
     }
     return true;
 }
 
-async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, mediaUrl, mediaMimetype, quotedText, nomeContato, anuncio, recebidaEm, ticketUserId = null }) {
-    if (processandoMensagem.get(chatId)) {
+async function processarMensagem({ chatId, destino, contactId, texto, tipo, mediaBase64, mediaUrl, mediaMimetype, quotedText, nomeContato, anuncio, recebidaEm, ticketUserId = null }) {
+    const chave = chaveConversa({ chatId, destino });
+    const usarPlantao = !destino && PLANTAO_LP;
+    if (processandoMensagem.get(chave)) {
         console.log(`⚠️ Já processando mensagem de ${chatId}. Ignorando.`);
         return;
     }
-    processandoMensagem.set(chatId, true);
+    processandoMensagem.set(chave, true);
     const timeoutId = setTimeout(() => {
-        if (processandoMensagem.get(chatId)) {
+        if (processandoMensagem.get(chave)) {
             console.log(`⏱️ Timeout: liberando processamento para ${chatId}`);
-            processandoMensagem.delete(chatId);
+            processandoMensagem.delete(chave);
         }
     }, 60000);
 
     // Lock cross-instância (Redis): impede que outro container processe o mesmo
     // lead ao mesmo tempo. Sem Redis, é no-op (o lock em memória acima já basta).
-    const lockRedis = await store.acquireLock(chatId, 60000);
+    const lockRedis = await store.acquireLock(chave, 60000);
     if (!lockRedis) {
         console.log(`🔒 ${chatId} já está sendo processado por outra instância — pulando.`);
         clearTimeout(timeoutId);
-        processandoMensagem.delete(chatId);
+        processandoMensagem.delete(chave);
         return;
     }
 
     let leadData = null;
     try {
-        leadData = await store.getLead(chatId);
+        leadData = await store.getLead(chave);
         // Reset automático por inatividade: se passou do limite (padrão 24h) sem
         // interação, descarta o atendimento antigo e começa um novo do zero.
         if (leadData && leadData.ultimaInteracao && (Date.now() - leadData.ultimaInteracao) > RESET_INATIVIDADE) {
             console.log(`🕛 ${chatId}: inativo há mais de ${(RESET_INATIVIDADE / 3600000).toFixed(0)}h — reiniciando atendimento.`);
-            await store.deleteLead(chatId);
+            await store.deleteLead(chave);
             leadData = null;
         }
         if (!leadData) leadData = { conversationHistory: [] };
         // Spec 0010: comandos do numero de teste, antes da regra de quem fala
         // (um plantao encerrado calaria o /reset).
-        if (PLANTAO_LP && ehContatoDeTeste(chatId)) {
+        if (usarPlantao && ehContatoDeTeste(chatId)) {
             const comando = String(texto || '').trim().toLowerCase();
             if (comando === '/reset') {
-                await store.deleteLead(chatId);
+                await store.deleteLead(chave);
                 leadData = null;
                 await enviarMensagem(chatId, 'Conversa resetada! Vamos começar de novo.');
                 return;
@@ -1102,7 +1143,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
         // Spec 0008: quem fala com o lead agora. Lead da LP no horario do
         // Comercial fica com os vendedores; fora dele a IA atende (plantao).
         // Organico segue como sempre: atende sem dono, calado com dono.
-        if (PLANTAO_LP) {
+        if (usarPlantao) {
             const agoraMs = Date.now();
             const decisao = relogioPara(chatId).decidir({ lead: leadData, ticketUserId, agora: agoraMs });
             if (decisao.acao === 'silencio') {
@@ -1146,7 +1187,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
 
         // Reset
         if (String(texto).toLowerCase() === '/reset') {
-            await store.deleteLead(chatId);
+            await store.deleteLead(chave);
             leadData = null;
             await enviarMensagem(chatId, 'Conversa resetada! Vamos começar de novo.');
             return;
@@ -1191,7 +1232,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
 
                     // Volume alto sem repetição: mais provável ping-pong com outro
                     // bot. Aqui pausar É o certo — mas a equipe precisa saber.
-                    if (EQUIPE_NUMERO) { try { await ccPush(EQUIPE_NUMERO, { body: `⚠️ Possível loop com outro bot/IA no contato ${chatId}. A IA pausou as respostas para não entrar em ping-pong. Verificar manualmente.` }); } catch (_) {} }
+                    if (!destino && EQUIPE_NUMERO) { try { await ccPush(EQUIPE_NUMERO, { body: `⚠️ Possível loop com outro bot/IA no contato ${chatId}. A IA pausou as respostas para não entrar em ping-pong. Verificar manualmente.` }); } catch (_) {} }
                 }
                 return; // não responde — corta o loop
             }
@@ -1486,23 +1527,23 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             });
             leadData.finalizado = true;
         } else if (!leadData.finalizado) {
-            agendarFollowUpReativacao(leadData);
+            if (!destino) agendarFollowUpReativacao(leadData);
         }
 
     } catch (e) {
         console.error(`❌ Erro ao processar mensagem de ${chatId}:`, e);
     } finally {
         clearTimeout(timeoutId);
-        processandoMensagem.delete(chatId);
+        processandoMensagem.delete(chave);
         if (leadData) {
             // Quando a IA respondeu: base do sinal de resposta instantanea (robo).
             const cap = capturaCtx.getStore();
             if (cap && (cap.mensagens.length || cap.enviadasPorPush)) leadData.ultimaRespostaEm = Date.now();
-            if (PLANTAO_LP) agendarLembreteDaJanela(leadData, chatId);
-            try { await store.saveLead(chatId, leadData); }
+            if (usarPlantao) agendarLembreteDaJanela(leadData, chatId);
+            try { await store.saveLead(chave, leadData); }
             catch (e) { console.error('❌ Erro ao salvar estado da conversa:', e.message); }
         }
-        await store.releaseLock(chatId);
+        await store.releaseLock(chave);
     }
 }
 
@@ -1535,6 +1576,7 @@ function emSerie(chatId, fn) {
 function montarUnidade(chatId, b) {
     return {
         chatId,
+        destino:       b.destino,
         contactId:     b.contactId,
         msgId:         b.ids.join(',') || null,
         texto:         b.partes.join('\n'),
@@ -1552,14 +1594,14 @@ function montarUnidade(chatId, b) {
 
 // Roda um turno com a captura ativa e devolve o corpo da resposta HTTP.
 async function executarTurno(unidade) {
-    const captura = { chatId: unidade.chatId, mensagens: [], expirado: false, enviadasPorPush: 0 };
+    const captura = { destino: unidade.destino, chatId: unidade.chatId, mensagens: [], expirado: false, enviadasPorPush: 0 };
     let estourou = false;
     let timer = null;
     const guarda = new Promise(resolve => {
         timer = setTimeout(() => { estourou = true; captura.expirado = true; resolve(); }, SYNC_TIMEOUT_MS);
     });
     await capturaCtx.run(captura, () => Promise.race([
-        emSerie(unidade.chatId, () => processarMensagem(unidade)),
+        emSerie(chaveConversa(unidade), () => processarMensagem(unidade)),
         guarda,
     ]));
     clearTimeout(timer);
@@ -1569,7 +1611,7 @@ async function executarTurno(unidade) {
     }
     if (!captura.mensagens.length && captura.enviadasPorPush) {
         console.log('✅ Turno de ' + unidade.chatId + ' respondeu ' + captura.enviadasPorPush +
-                    ' mensagem(ns) pela Push API (RESPOSTA_VIA_PUSH=true).');
+                    ' mensagem(ns) pela Push API ou pelo ChatClean V2.');
     } else if (!captura.mensagens.length) {
         console.log('ℹ️ Turno de ' + unidade.chatId + ' não gerou resposta ao lead (encaminhamento, loop detectado ou turno silencioso).');
     } else {
@@ -1593,10 +1635,12 @@ async function executarTurno(unidade) {
 function agruparEProcessar(parsed) {
     return new Promise(resolve => {
         const { chatId } = parsed;
-        let b = buffersSync.get(chatId);
+        const chave = chaveConversa(parsed);
+        let b = buffersSync.get(chave);
         if (!b) {
             b = { partes: [], ids: [], nome: '', quoted: null, contactId: null, anuncio: null, midia: null, ticketUserId: null, timer: null, responder: null, chegouEm: Date.now() };
-            buffersSync.set(chatId, b);
+            b.destino = parsed.destino;
+            buffersSync.set(chave, b);
         }
 
         // Chegou mensagem nova antes de a rajada fechar: a requisição que estava
@@ -1625,7 +1669,7 @@ function agruparEProcessar(parsed) {
         // Mídia não espera agrupamento (não dá pra concatenar imagem com imagem).
         const espera = b.midia ? 0 : AGRUPAR_MS;
         b.timer = setTimeout(() => {
-            buffersSync.delete(chatId);
+            buffersSync.delete(chave);
             const responder = b.responder;
             b.responder = null;
             if (b.partes.length > 1) console.log('🧩 ' + b.partes.length + ' mensagens de ' + chatId + ' agrupadas num turno só.');
@@ -1689,6 +1733,7 @@ function parsePayload(body) {
 }
 
 const registroDeTurnos = criarRegistroDeTurnos(); // reenvio devolve a MESMA resposta
+const AVISO_MIDIA = 'Pode me mandar por texto o que você precisa? Assim consigo te ajudar melhor.';
 const TIPOS_SUPORTADOS = ['text', 'button', 'image', 'document', 'audio', 'ptt', 'video'];
 
 // Valida o token do webhook contra WEBHOOK_SECRET. Aceita no header
@@ -1751,7 +1796,7 @@ function dentroDoLimite(chatId) {
 }
 
 // =============================================================
-//  ENDPOINT ÚNICO — POST /api/mensagem  (alias: POST /webhook)
+//  ENDPOINT DA BETA — POST /api/mensagem  (alias: POST /webhook)
 //  Modelo request/response: o fluxo manda a mensagem do cliente e recebe a
 //  resposta da IA no corpo da PRÓPRIA requisição. Não há push de volta.
 //
@@ -1797,7 +1842,7 @@ async function handleApiMensagem(req, res) {
         }
 
         const parsed = parsePayload(corpo);
-        if (!parsed) return respIgnorado(res, 'payload não reconhecido ou mensagem descartada');
+        if (!parsed || parsed.destino) return respIgnorado(res, 'payload não reconhecido ou mensagem descartada');
 
         console.log(`📩 ${parsed.chatId} [${parsed.tipo}]: "${parsed.texto || '[mídia]'}"`);
         if (parsed.anuncio) {
@@ -1818,7 +1863,7 @@ async function handleApiMensagem(req, res) {
         // Mídia não suportada (sticker, localização...) → fallback humanizado
         if (!TIPOS_SUPORTADOS.includes(parsed.tipo)) {
             if (parsed.ticketUserId) return respIgnorado(res, 'mídia não suportada em ticket com dono', parsed.chatId);
-            const aviso = 'Pode me mandar por texto o que você precisa? Assim consigo te ajudar melhor.';
+            const aviso = AVISO_MIDIA;
             return res.status(200).json({
                 status: 'ok', chatId: parsed.chatId, timeout: false,
                 respostas: [aviso], resposta: aviso,
@@ -1844,6 +1889,21 @@ async function handleApiMensagem(req, res) {
         });
     }
 }
+
+// O V2 assina os bytes originais. Validar antes dos parsers da beta.
+if (canalV2) {
+    app.post('/v2/webhook', express.raw({ type: 'application/json', limit: '10mb' }), criarWebhookV2(canalV2, {
+        dentroDoLimite,
+        processar: mensagem => TIPOS_SUPORTADOS.includes(mensagem.tipo)
+            ? agruparEProcessar(mensagem)
+            : enviarPeloV2(mensagem.destino, { body: AVISO_MIDIA })
+    }));
+}
+
+app.use(express.json({ limit: '10mb' }));
+// Painéis low-code nem sempre deixam escolher o Content-Type: aceitar formulário
+// evita que o corpo chegue vazio e a mensagem seja descartada em silêncio.
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // O mesmo handler atende /api/mensagem e /webhook — este último mantido para
 // não quebrar URLs já configuradas. O token vai no path (/api/mensagem/<segredo>),
@@ -1968,6 +2028,7 @@ app.listen(PORT, () => {
     console.log(`❤️  Health:  https://SEU_DOMINIO/health`);
     console.log('🚀 ================================');
     console.log('');
+    console.log(canalV2 ? 'Canal V2 ativo em /v2/webhook' : 'Canal V2 desativado');
     // A resposta ao lead sai no corpo da requisição. O CC_PUSH_URL segue
     // necessário para nota interna no ticket, resumo para a equipe e follow-up.
     if (!CC_PUSH_URL) console.warn('⚠️  CC_PUSH_URL não configurado — nota interna no ticket, resumo para a equipe e follow-up de reativação NÃO serão entregues (a resposta ao lead não depende dele).');
