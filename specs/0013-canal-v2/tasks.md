@@ -1,0 +1,4 @@
+- [x] Reconciliar o tradutor e o cliente do PR 39.
+- [x] Testar filtros e chamadas com HTTP simulado.
+- [x] Conferir o cadastro sem caixa no V2.
+- [ ] Após autorização, provisionar instância, cadastrar segredos, validar e vincular o canal aprovado.

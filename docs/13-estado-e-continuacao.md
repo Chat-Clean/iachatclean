@@ -2,6 +2,10 @@
 
 Documento de retomada. **Leia antes de qualquer coisa.** Atualize ao fim de cada fatia.
 
+## Canal V2 em preparação (CCV2-140, #38, 17/12/2026)
+
+A adaptação do PR 39 está em `feat/38-CCV2-140-conexao-v2`. A produção comercial continua na beta. O robô da conta 1 foi cadastrado sem canal e ainda aponta ao endereço da beta. Não atribuir conversas a ele. Antes de vincular qualquer canal, substituir o endereço pelo da instância isolada, configurar autenticação e validar com autorização. Consultar [resultado e pendências](../specs/0013-canal-v2/resultado.md).
+
 ## Onde estamos
 
 **Fases 0 e 1 concluídas e EM PRODUÇÃO.** A branch `refatoracao/arquitetura-ddd` foi mesclada

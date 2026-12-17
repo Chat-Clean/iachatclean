@@ -26,9 +26,25 @@ app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 //  PORT            = Porta do servidor (padrão: 3000)
 // =============================================================
 const CC_PUSH_URL    = process.env.CC_PUSH_URL    || '';
+// ChatClean V2: a IA é um Agent Bot. Responde pela API de conversas do V2 com o
+// token do robô. Cada instância atende uma única origem.
+const CC_V2_URL       = (process.env.CC_V2_URL || '').trim();
+const CC_V2_BOT_TOKEN = (process.env.CC_V2_BOT_TOKEN || '').trim();
 const WEBHOOK_SECRET  = (process.env.WEBHOOK_SECRET || '').trim();
 const EQUIPE_NUMERO  = process.env.EQUIPE_NUMERO  || '';
 const IA_ALLOWED_CONTACTS = (process.env.IA_ALLOWED_CONTACTS || '').split(',').map(s => s.trim()).filter(Boolean);
+const V2 = Boolean(CC_V2_BOT_TOKEN || CC_V2_URL || process.env.CC_V2_ACCOUNT_ID || process.env.CC_V2_INBOX_ID);
+const contaV2 = Number(process.env.CC_V2_ACCOUNT_ID);
+const caixaV2 = Number(process.env.CC_V2_INBOX_ID);
+if (V2) {
+    if (!CC_V2_BOT_TOKEN || !CC_V2_URL.startsWith('https://') || !WEBHOOK_SECRET ||
+        !Number.isSafeInteger(contaV2) || contaV2 <= 0 || !Number.isSafeInteger(caixaV2) || caixaV2 <= 0) {
+        throw new Error('V2 exige URL HTTPS, token do robô, WEBHOOK_SECRET, conta e caixa');
+    }
+    if (CC_PUSH_URL || EQUIPE_NUMERO || (process.env.REDIS_URL && (!process.env.REDIS_PREFIX || process.env.REDIS_PREFIX === 'chatclean-sdr'))) {
+        throw new Error('V2 exige instância separada sem Push da beta nem WhatsApp de equipe e com prefixo Redis próprio');
+    }
+}
 const PORT           = process.env.PORT           || 3000;
 // Chave para proteger os endpoints administrativos (/leads, /diag), que expõem
 // dados de leads e config. Sem ela, esses endpoints ficam BLOQUEADOS (não abertos).
@@ -69,7 +85,7 @@ const RESPOSTA_VIA_PUSH = (process.env.RESPOSTA_VIA_PUSH || 'false') === 'true';
 // Spec 0008: plantao da LP. Fora do horario do Comercial a IA atende o lead que
 // veio do formulario da LP e repassa ao vendedor na abertura (8h46). No horario,
 // os vendedores atendem. PLANTAO_LP=false volta ao comportamento anterior.
-const PLANTAO_LP = (process.env.PLANTAO_LP || 'true') !== 'false';
+const PLANTAO_LP = !V2 && (process.env.PLANTAO_LP || 'true') !== 'false';
 // Spec 0009: antes da primeira resposta da IA a automacao ja falou com o lead
 // (saudacao do ClickMetrics, template do formulario da LP). A IA continua dali.
 // CONVERSA_JA_ABERTA=false volta ao comportamento anterior.
@@ -101,6 +117,9 @@ const RESET_INATIVIDADE = parseInt(process.env.RESET_INATIVIDADE_HORAS || '24', 
 const NOME_ESPECIALISTA = (process.env.NOME_ESPECIALISTA || '').trim();
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+const { criarClienteV2 } = require('./src/infrastructure/chatclean/v2/clienteV2');
+const clienteV2 = criarClienteV2({ baseUrl: CC_V2_URL, token: CC_V2_BOT_TOKEN, inboxId: caixaV2, http: axios });
 const { completar, completarNoPrazo } = criarCompletar({ cliente: openai, aviso: (m) => console.warn('🧠 ' + m) });
 
 const { EMPRESA_INFO, SEGMENTOS, DEPARTAMENTOS } = require('./data');
@@ -199,12 +218,34 @@ const capturaCtx = new AsyncLocalStorage();
 // primeira parte (que vai no corpo da requisicao) chegar antes.
 const PAUSA_ANTES_DO_RESTO_MS = 2000;
 
+// Lead que chegou pelo V2: a mensagem ou a nota vai para a conversa dele.
+async function enviarPeloV2(destino, payloadExtra) {
+    try {
+        if (!(await clienteV2.pendente(destino))) return false;
+        if (payloadExtra.onlyNote) {
+            await clienteV2.enviarNota(destino, (payloadExtra.note && payloadExtra.note.body) || payloadExtra.body);
+        } else {
+            await clienteV2.enviarMensagem(destino, payloadExtra.body);
+        }
+        return true;
+    } catch (e) {
+        console.error('Falha na entrega ao ChatClean V2', e.response?.status || e.code);
+        return false;
+    }
+}
+
 async function ccPush(number, payloadExtra = {}) {
+    const cap = capturaCtx.getStore();
+    if (V2) {
+        if (!cap?.destino || cap.chatId !== normalizarPhone(number)) return false;
+        const enviou = await enviarPeloV2(cap.destino, payloadExtra);
+        if (enviou && !payloadExtra.onlyNote) cap.enviadasPorPush += 1;
+        return enviou;
+    }
     // Resposta ao lead durante um turno síncrono: não sai por push, é devolvida
     // no corpo da requisição. Todo o resto — nota interna no ticket (onlyNote),
     // resumo para a equipe (outro número) e follow-up de reativação (fora de
     // qualquer requisição) — continua saindo normalmente pela Push API.
-    const cap = capturaCtx.getStore();
     // Resposta AO LEAD dentro de um turno — o que distingue de nota interna,
     // resumo para a equipe (outro numero) e follow-up fora de requisicao.
     const respostaAoLead = Boolean(
@@ -314,11 +355,20 @@ async function notificarEquipe(leadData, chatId, opcoes = {}) {
 
     // Nota interna no ticket do próprio cliente (fica no CRM p/ o atendente).
     // Repasse ao Comercial: o ticket já cai com o vendedor da vez (spec 0006).
-    const vendedor = departamento === DEPARTAMENTOS.comercial ? await distribuidor.escolher(leadData, chatId) : null;
+    const vendedor = !V2 && departamento === DEPARTAMENTOS.comercial ? await distribuidor.escolher(leadData, chatId) : null;
     const notaOk = await ccPush(chatId, {
         body: resumo, onlyNote: true, note: { body: resumo },
         ...(vendedor ? { userId: vendedor.userId, forceTicketToUser: true } : {})
     });
+    if (V2) {
+        if (!notaOk) return false;
+        try {
+            await clienteV2.passarParaEquipe(capturaCtx.getStore().destino);
+        } catch (e) {
+            console.error('Falha ao transferir a conversa no V2', e.response?.status || e.code);
+            return false;
+        }
+    }
     if (vendedor && notaOk) {
         const fila = vendedor.vez ? `, ${vendedor.vez}º do grupo` : ', mesmo vendedor de antes';
         console.log(`🎯 Atendimento transferido para ${vendedor.nome} (id ${vendedor.userId}) — lead ${chatId} — ${vendedor.grupo}${fila}`);
@@ -448,7 +498,7 @@ async function varrerFollowUps() {
         console.error('Erro no varredor de follow-up:', e.message);
     }
 }
-setInterval(varrerFollowUps, FOLLOWUP_SWEEP).unref?.();
+if (!V2) setInterval(varrerFollowUps, FOLLOWUP_SWEEP).unref?.();
 
 // =============================================================
 //  PLANTAO DA LP (spec 0008): repasse na abertura e janela de 24h
@@ -1055,6 +1105,10 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             await store.deleteLead(chatId);
             leadData = null;
         }
+        const destino = capturaCtx.getStore()?.destino;
+        if (destino && leadData?.conversaV2 !== destino.conversationId) {
+            leadData = { conversationHistory: [], conversaV2: destino.conversationId };
+        }
         if (!leadData) leadData = { conversationHistory: [] };
         // Spec 0010: comandos do numero de teste, antes da regra de quem fala
         // (um plantao encerrado calaria o /reset).
@@ -1486,7 +1540,7 @@ async function processarMensagem({ chatId, contactId, texto, tipo, mediaBase64, 
             });
             leadData.finalizado = true;
         } else if (!leadData.finalizado) {
-            agendarFollowUpReativacao(leadData);
+            if (!V2) agendarFollowUpReativacao(leadData);
         }
 
     } catch (e) {
@@ -1535,6 +1589,7 @@ function emSerie(chatId, fn) {
 function montarUnidade(chatId, b) {
     return {
         chatId,
+        destino:       b.destino,
         contactId:     b.contactId,
         msgId:         b.ids.join(',') || null,
         texto:         b.partes.join('\n'),
@@ -1552,7 +1607,7 @@ function montarUnidade(chatId, b) {
 
 // Roda um turno com a captura ativa e devolve o corpo da resposta HTTP.
 async function executarTurno(unidade) {
-    const captura = { chatId: unidade.chatId, mensagens: [], expirado: false, enviadasPorPush: 0 };
+    const captura = { destino: unidade.destino, chatId: unidade.chatId, mensagens: [], expirado: false, enviadasPorPush: 0 };
     let estourou = false;
     let timer = null;
     const guarda = new Promise(resolve => {
@@ -1569,7 +1624,7 @@ async function executarTurno(unidade) {
     }
     if (!captura.mensagens.length && captura.enviadasPorPush) {
         console.log('✅ Turno de ' + unidade.chatId + ' respondeu ' + captura.enviadasPorPush +
-                    ' mensagem(ns) pela Push API (RESPOSTA_VIA_PUSH=true).');
+                    ' mensagem(ns) pela Push API ou pelo ChatClean V2.');
     } else if (!captura.mensagens.length) {
         console.log('ℹ️ Turno de ' + unidade.chatId + ' não gerou resposta ao lead (encaminhamento, loop detectado ou turno silencioso).');
     } else {
@@ -1593,10 +1648,12 @@ async function executarTurno(unidade) {
 function agruparEProcessar(parsed) {
     return new Promise(resolve => {
         const { chatId } = parsed;
-        let b = buffersSync.get(chatId);
+        const chave = parsed.destino ? parsed.destino.conversationId : chatId;
+        let b = buffersSync.get(chave);
         if (!b) {
             b = { partes: [], ids: [], nome: '', quoted: null, contactId: null, anuncio: null, midia: null, ticketUserId: null, timer: null, responder: null, chegouEm: Date.now() };
-            buffersSync.set(chatId, b);
+            b.destino = parsed.destino;
+            buffersSync.set(chave, b);
         }
 
         // Chegou mensagem nova antes de a rajada fechar: a requisição que estava
@@ -1625,7 +1682,7 @@ function agruparEProcessar(parsed) {
         // Mídia não espera agrupamento (não dá pra concatenar imagem com imagem).
         const espera = b.midia ? 0 : AGRUPAR_MS;
         b.timer = setTimeout(() => {
-            buffersSync.delete(chatId);
+            buffersSync.delete(chave);
             const responder = b.responder;
             b.responder = null;
             if (b.partes.length > 1) console.log('🧩 ' + b.partes.length + ' mensagens de ' + chatId + ' agrupadas num turno só.');
@@ -1667,7 +1724,7 @@ function parsePayload(body) {
         // ser descartados aqui no horario do Comercial, como antes.
         const foraDoHorario = !relogioDoPlantao.comercialAtende(Date.now());
         const manterComDono = PLANTAO_LP && (foraDoHorario || PLANTAO_TESTE_CONTATOS.length > 0);
-        const r = acl.traduzir(body, { ignorarGrupos: IGNORAR_GRUPOS, soPendentes: IA_SO_PENDENTES, manterComDono });
+        const r = acl.traduzir(body, { ignorarGrupos: IGNORAR_GRUPOS, soPendentes: V2 || IA_SO_PENDENTES, manterComDono });
         if (r.aceita && r.ticketUserId && !foraDoHorario && !ehContatoDeTeste(r.chatId)) {
             console.log(`Descartado [${MOTIVOS.TICKET_ASSUMIDO}]: ticket com atendente no horario do Comercial`);
             return null;
@@ -1706,6 +1763,11 @@ function tokensRecebidos(req) {
 }
 
 function webhookAutorizado(req) {
+    if (V2) {
+        const recebido = Buffer.from(req.headers.authorization || '');
+        const esperado = Buffer.from('Bearer ' + WEBHOOK_SECRET);
+        return recebido.length === esperado.length && crypto.timingSafeEqual(recebido, esperado);
+    }
     if (!WEBHOOK_SECRET) return true;
     // Testa TODAS as origens. O || encadeado da versão anterior fazia o header
     // Authorization do provedor mascarar o token que vinha no path/query.
@@ -1789,7 +1851,10 @@ async function handleApiMensagem(req, res) {
     }
     try {
         const corpo = normalizarCorpo(req.body);
-        if (LOG_PAYLOAD_RAW) {
+        if (V2 && (corpo?.account?.id !== contaV2 || corpo?.inbox?.id !== caixaV2)) {
+            return respIgnorado(res, 'fora da conta ou caixa configurada');
+        }
+        if (LOG_PAYLOAD_RAW && !V2) {
             console.warn('🔍 PAYLOAD RAW (LOG_PAYLOAD_RAW=true — contém PII, desligue em produção):',
                         JSON.stringify(req.body, null, 2).slice(0, 4000));
         } else {
@@ -1797,9 +1862,9 @@ async function handleApiMensagem(req, res) {
         }
 
         const parsed = parsePayload(corpo);
-        if (!parsed) return respIgnorado(res, 'payload não reconhecido ou mensagem descartada');
+        if (!parsed || Boolean(parsed.destino) !== V2) return respIgnorado(res, 'payload não reconhecido ou mensagem descartada');
 
-        console.log(`📩 ${parsed.chatId} [${parsed.tipo}]: "${parsed.texto || '[mídia]'}"`);
+        if (!V2) console.log(`📩 ${parsed.chatId} [${parsed.tipo}]: "${parsed.texto || '[mídia]'}"`);
         if (parsed.anuncio) {
             console.log(`📣 ${parsed.chatId} veio de anúncio (${parsed.anuncio.link || 'sem link'}) — recorte: ${parsed.anuncio.metodo}.`);
         }
@@ -1819,6 +1884,10 @@ async function handleApiMensagem(req, res) {
         if (!TIPOS_SUPORTADOS.includes(parsed.tipo)) {
             if (parsed.ticketUserId) return respIgnorado(res, 'mídia não suportada em ticket com dono', parsed.chatId);
             const aviso = 'Pode me mandar por texto o que você precisa? Assim consigo te ajudar melhor.';
+            if (parsed.destino) {
+                registroDeTurnos.obterOuCriar(parsed.msgId, () => enviarPeloV2(parsed.destino, { body: aviso }));
+                return res.status(200).json({ status: 'aceito' });
+            }
             return res.status(200).json({
                 status: 'ok', chatId: parsed.chatId, timeout: false,
                 respostas: [aviso], resposta: aviso,
@@ -1834,6 +1903,12 @@ async function handleApiMensagem(req, res) {
         );
         if (reenvio) {
             console.log(`↩️ Reenvio de ${parsed.msgId} — aguardando a resposta do turno original.`);
+        }
+        // V2: o Agent Bot não espera o turno (e reenvia se a resposta demorar).
+        // Confirma na hora; as mensagens saem pela API conforme o turno anda.
+        if (parsed.destino) {
+            promessa.catch(e => console.error('Falha no turno do V2', e.code));
+            return res.status(200).json({ status: 'aceito' });
         }
         return res.status(200).json(await promessa);
     } catch (e) {
@@ -1970,7 +2045,7 @@ app.listen(PORT, () => {
     console.log('');
     // A resposta ao lead sai no corpo da requisição. O CC_PUSH_URL segue
     // necessário para nota interna no ticket, resumo para a equipe e follow-up.
-    if (!CC_PUSH_URL) console.warn('⚠️  CC_PUSH_URL não configurado — nota interna no ticket, resumo para a equipe e follow-up de reativação NÃO serão entregues (a resposta ao lead não depende dele).');
+    if (!V2 && !CC_PUSH_URL) console.warn('⚠️  CC_PUSH_URL não configurado — nota interna no ticket, resumo para a equipe e follow-up de reativação NÃO serão entregues (a resposta ao lead não depende dele).');
     if (!EQUIPE_NUMERO) console.warn('ℹ️  EQUIPE_NUMERO não configurado — resumo de lead só irá como nota interna.');
     if (!ADMIN_KEY)     console.warn('🔒 ADMIN_KEY não configurada — /leads e /diag ficarão BLOQUEADOS (503). Defina para liberar o acesso administrativo.');
     if (!WEBHOOK_SECRET) console.warn('🔓 WEBHOOK_SECRET vazio — a API está ABERTA. Antes do go-live, defina-o e aponte a URL do fluxo para /api/mensagem/<secret>.');
