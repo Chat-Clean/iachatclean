@@ -1,12 +1,15 @@
 # Resultado de 17/12/2026
 
-A adaptação do PR 39 passou em 461 testes de 34 arquivos, lint, verificação de tipos e sintaxe. Uma simulação local com rede bloqueada, modelo e HTTP substituídos verificou o recebimento, a rejeição de token inválido, a restrição de conta e caixa, o descarte de nota, eco e conversa aberta, a deduplicação e a sequência de resposta, nota privada e abertura para a equipe. As chamadas foram simuladas. A entrega real e os anexos de produção continuam sem validação.
+A versão de atendimento simultâneo substitui a proposta inicial de duas instâncias. Passaram os 461 testes em 34 arquivos, lint, checagem de tipos e sintaxe. As simulações locais adicionais usaram rede bloqueada, modelo e HTTP simulados.
 
-Na conta 1, o robô IA ChatClean foi cadastrado sem vínculos. A leitura confirmou zero caixas vinculadas, conversas atribuídas e mensagens. Ainda não há caixa WhatsApp nessa conta. Não atribuir conversas nem vincular canais enquanto o endereço cadastrado for o da beta. Nenhum histórico faz parte deste escopo.
+- A beta respondeu também com o V2 ausente ou incompleto. Os quatro caminhos da beta permaneceram registrados.
+- No mesmo processo e com telefone e ID de mensagem iguais, a beta retornou a resposta síncrona e usou o Push para a equipe. O V2 confirmou o evento e usou somente a API da conversa para resposta, nota e transferência.
+- O teste verificou rejeição de credenciais trocadas, filtros de conta e caixa, notas privadas, eco, atendimento humano, reenvio e reinício de conversa. Em memória e em Redis simulado, as rotinas de retomada da beta não encontraram o estado do V2.
+- O robô IA ChatClean foi cadastrado sem canal na conta 1. A entrega real não foi testada. Não atribuir conversas até configurar e validar o serviço.
 
-## Preparação da publicação isolada
+## Configuração após revisão
 
-1. Após autorização, publicar o código em serviço próprio com domínio HTTPS. Preservar a instância comercial e os seus segredos. Usar um Redis separado ou prefixo exclusivo em `REDIS_PREFIX`. Deixar `CC_PUSH_URL` e `EQUIPE_NUMERO` vazios. Manter a agenda e demais integrações reais desligadas nos testes.
-2. Configurar `CC_V2_URL=https://chat.chatclean.com.br`, `CC_V2_ACCOUNT_ID=1` e `CC_V2_INBOX_ID` com o identificador da caixa autorizada. Sem essa caixa, manter o processo parado. Definir `CC_V2_BOT_TOKEN` com o token de acesso do robô. Armazenar as chaves somente nas configurações protegidas.
-3. Criar um `WEBHOOK_SECRET` exclusivo. No robô, trocar o endereço pelo domínio novo com caminho `/webhook` e definir o cabeçalho Authorization com Bearer seguido de espaço e do novo segredo. O token usado na API de conversas é distinto.
-4. Validar o serviço sem ligação a canais. Antes de qualquer piloto, envio, automação ou reconexão, obter autorização com o escopo do teste. Restringir o piloto por `IA_ALLOWED_CONTACTS`. Se necessário, desvincular somente o robô do V2 e parar o serviço novo.
+1. Preservar no EasyPanel a configuração da beta, inclusive `WEBHOOK_SECRET`, `CC_PUSH_URL`, `EQUIPE_NUMERO` e `REDIS_PREFIX`. Publicar primeiro com `CC_V2_ENABLED=false` e validar a saúde do serviço.
+2. Usar `CC_V2_URL=https://chat.chatclean.com.br`, `CC_V2_ACCOUNT_ID=1` e `CC_V2_INBOX_ID` da caixa aprovada. Guardar o token do robô em `CC_V2_BOT_TOKEN`. Criar um segredo diferente em `CC_V2_WEBHOOK_SECRET`. Não copiar as credenciais da beta.
+3. No robô do V2, usar a origem HTTPS da IA com caminho `/v2/webhook`. Definir Authorization com Bearer, espaço e o segredo exclusivo do webhook. A IA usa o token do robô em `api_access_token` para consultar a conversa e fazer os POSTs em `/api/v1/accounts/{conta}/conversations/{id}/messages` e `/toggle_status`.
+4. Para um piloto autorizado, restringir `CC_V2_ALLOWED_CONTACTS` aos números aprovados antes de ativar `CC_V2_ENABLED=true`. Lista vazia permite a caixa inteira. O piloto e a reconexão de WhatsApp dependem de autorização explícita. Não importar históricos.
