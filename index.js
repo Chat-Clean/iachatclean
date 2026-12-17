@@ -8,10 +8,6 @@ const crypto = require('crypto');
 const { AsyncLocalStorage } = require('async_hooks');
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
-// Painéis low-code nem sempre deixam escolher o Content-Type: aceitar formulário
-// evita que o corpo chegue vazio e a mensagem seja descartada em silêncio.
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // =============================================================
 //  CONFIGURAÇÃO — ChatClean (Webhook de entrada + Push API de saída)
@@ -1894,6 +1890,21 @@ async function handleApiMensagem(req, res) {
     }
 }
 
+// O V2 assina os bytes originais. Validar antes dos parsers da beta.
+if (canalV2) {
+    app.post('/v2/webhook', express.raw({ type: 'application/json', limit: '10mb' }), criarWebhookV2(canalV2, {
+        dentroDoLimite,
+        processar: mensagem => TIPOS_SUPORTADOS.includes(mensagem.tipo)
+            ? agruparEProcessar(mensagem)
+            : enviarPeloV2(mensagem.destino, { body: AVISO_MIDIA })
+    }));
+}
+
+app.use(express.json({ limit: '10mb' }));
+// Painéis low-code nem sempre deixam escolher o Content-Type: aceitar formulário
+// evita que o corpo chegue vazio e a mensagem seja descartada em silêncio.
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
 // O mesmo handler atende /api/mensagem e /webhook — este último mantido para
 // não quebrar URLs já configuradas. O token vai no path (/api/mensagem/<segredo>),
 // em ?token=<segredo>, no header x-webhook-token ou em Authorization: Bearer.
@@ -1901,16 +1912,6 @@ app.post('/api/mensagem', express.json({ limit: '10mb' }), handleApiMensagem);
 app.post('/api/mensagem/:token', express.json({ limit: '10mb' }), handleApiMensagem);
 app.post('/webhook', express.json({ limit: '10mb' }), handleApiMensagem);
 app.post('/webhook/:token', express.json({ limit: '10mb' }), handleApiMensagem);
-
-// Rota independente das variantes /webhook/:token da beta.
-if (canalV2) {
-    app.post('/v2/webhook', criarWebhookV2(canalV2, {
-        dentroDoLimite,
-        processar: mensagem => TIPOS_SUPORTADOS.includes(mensagem.tipo)
-            ? agruparEProcessar(mensagem)
-            : enviarPeloV2(mensagem.destino, { body: AVISO_MIDIA })
-    }));
-}
 
 app.get('/health', (req, res) => {
     res.json({ status: 'ok', uptime: process.uptime(), timestamp: new Date().toISOString() });
@@ -2027,6 +2028,7 @@ app.listen(PORT, () => {
     console.log(`❤️  Health:  https://SEU_DOMINIO/health`);
     console.log('🚀 ================================');
     console.log('');
+    console.log(canalV2 ? 'Canal V2 ativo em /v2/webhook' : 'Canal V2 desativado');
     // A resposta ao lead sai no corpo da requisição. O CC_PUSH_URL segue
     // necessário para nota interna no ticket, resumo para a equipe e follow-up.
     if (!CC_PUSH_URL) console.warn('⚠️  CC_PUSH_URL não configurado — nota interna no ticket, resumo para a equipe e follow-up de reativação NÃO serão entregues (a resposta ao lead não depende dele).');

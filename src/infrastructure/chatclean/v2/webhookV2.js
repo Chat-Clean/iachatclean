@@ -1,4 +1,4 @@
-const { timingSafeEqual } = require('node:crypto');
+const { createHmac, timingSafeEqual } = require('node:crypto');
 const { z } = require('zod');
 const { criarRegistroDeTurnos } = require('../../../shared/registroDeTurnos');
 const { contatoPermitido } = require('../../../shared/telefone');
@@ -65,16 +65,36 @@ const entrada = z.object({
     attachments: z.array(z.object({ file_type: z.string(), data_url: z.string().nullable().optional() })).optional()
 });
 
+const TOLERANCIA_SEGUNDOS = 5 * 60;
+
+// Mesmo contrato de Webhooks::Trigger no V2. Não serializar novamente o JSON.
+function assinaturaValida(req, segredo) {
+    const instante = req.headers['x-chatwoot-timestamp'];
+    const assinatura = req.headers['x-chatwoot-signature'];
+    if (!Buffer.isBuffer(req.body) || !/^\d{10}$/.test(instante) || !/^sha256=[0-9a-f]{64}$/.test(assinatura))
+        return false;
+    if (Math.abs(Math.floor(Date.now() / 1000) - Number(instante)) > TOLERANCIA_SEGUNDOS) return false;
+    const mac = createHmac('sha256', segredo)
+        .update(instante + '.')
+        .update(req.body)
+        .digest();
+    return timingSafeEqual(mac, Buffer.from(assinatura.slice('sha256='.length), 'hex'));
+}
+
 function criarWebhookV2(config, { dentroDoLimite, processar }) {
-    const esperado = Buffer.from('Bearer ' + config.secret);
     const turnos = criarRegistroDeTurnos();
 
     return (req, res) => {
-        const recebido = Buffer.from(req.headers.authorization || '');
-        if (recebido.length !== esperado.length || !timingSafeEqual(recebido, esperado)) {
+        if (!assinaturaValida(req, config.secret)) {
             return res.status(401).json({ status: 'erro' });
         }
-        const evento = entrada.safeParse(req.body);
+        let corpo;
+        try {
+            corpo = JSON.parse(req.body.toString('utf8'));
+        } catch {
+            return res.status(400).json({ status: 'erro' });
+        }
+        const evento = entrada.safeParse(corpo);
         if (
             !evento.success ||
             evento.data.account.id !== config.accountId ||
