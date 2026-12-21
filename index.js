@@ -117,10 +117,11 @@ const {
 } = require('./prompts');
 const { determinarProximoCampo, aplicarCampos, detectarSegmento, registrarTentativa, pediuReuniaoAgora, deveOferecerReuniao, ofertaDepoisDaResposta, pedeEspecialista } = require('./flow');
 const ofertaDeHorarios = require('./src/domain/agendamento/OfertaDeHorarios');
+const pedidoDeHorario = require('./src/domain/agendamento/PedidoDeHorario');
 const convite = require('./src/domain/agendamento/ConviteDaReuniao');
 const { decidirParada, respostaInstantanea } = require('./src/domain/atendimento/RegrasDeParada');
 const retomadas = require('./src/domain/atendimento/Retomadas');
-const { estaEmExpediente, ehFeriadoIso, proximoExpedienteDepoisDoFechamento, fimDoExpedienteDeHoje } = require('./horario');
+const { estaEmExpediente, ehFeriadoIso, nomeDoFeriado, proximoExpedienteDepoisDoFechamento, fimDoExpedienteDeHoje } = require('./horario');
 const plantaoDaLP = require('./src/domain/atendimento/PlantaoDaLP');
 const conversaJaAberta = require('./src/domain/atendimento/ConversaJaAberta');
 const relogioDoPlantao = plantaoDaLP.criarPlantao({
@@ -868,8 +869,9 @@ async function tratarAgendamento(chatId, leadData, texto, extraido, exp) {
     if (leadData.aguardandoEscolhaSlot) {
         const slots = leadData.slotsOferecidos || [];
         const escolha = ofertaDeHorarios.interpretarEscolha(texto, slots, extraido || {});
-        let slot = escolha && escolha.indice !== undefined ? slots[escolha.indice] : null;
-        if (escolha && escolha.pedido) slot = await horarioLivrePedido(escolha.pedido, exp);
+        // Spec 0014: dia ou hora fora da oferta vai para a agenda daquele dia.
+        if (escolha && escolha.pedido) return atenderPedido(chatId, leadData, texto, escolha.pedido, exp);
+        const slot = escolha && escolha.indice !== undefined ? slots[escolha.indice] : null;
         if (slot && ofertaDeHorarios.slotVencido(slot)) {
             // Oferta antiga (o lead respondeu horas depois): nunca agenda horario
             // que ja passou. Oferece de novo.
@@ -895,23 +897,75 @@ async function tratarAgendamento(chatId, leadData, texto, extraido, exp) {
     //    pergunta algo que só o especialista responde. Regras em flow.js. Com
     //    pergunta junto, quem oferece é o fluxo normal, depois de responder.
     if (deveOferecerReuniao(leadData, extraido) && !ofertaDepoisDaResposta(leadData, extraido)) {
+        // Spec 0014: o lead ja disse o dia ou a hora ("pode ser segunda as 10h?").
+        const pedido = extraido && extraido.horarioPreferido ? ofertaDeHorarios.pedidoDoTexto(texto) : null;
+        if (pedido) return atenderPedido(chatId, leadData, texto, pedido, exp);
         return oferecerHorarios(chatId, leadData, exp, texto);
     }
 
     return false;
 }
 
-// Horario pedido pelo lead que nao estava na oferta ("pode ser as 16h?"):
-// o primeiro horario livre compativel nos proximos dias uteis, ou null.
-async function horarioLivrePedido(pedido, exp) {
+// Spec 0014: o lead pediu dia e/ou hora fora da oferta ("segunda as 10h").
+// Fim de semana, feriado e hora fora da janela de reunioes recebem o motivo;
+// dia pedido com a hora livre agenda; senao oferece os horarios livres daquele
+// dia. So hora ou periodo, sem dia: o primeiro compativel nos proximos dias.
+async function atenderPedido(chatId, leadData, texto, pedido, exp) {
+    const agora = new Date();
+    const ymd = pedidoDeHorario.dataDoPedido(pedido.dia, agora);
+    const minutosDoDia = cal.minutosDoDia();
+    const motivo = pedidoDeHorario.motivoSemHorario({ ymd, hora: pedido.hora }, { nomeDoFeriado, minutosDoDia });
+    const explicacao = motivo ? pedidoDeHorario.textoDoMotivo(motivo, { ymd, hora: pedido.hora }, minutosDoDia, agora) : '';
+    leadData.aguardandoEscolhaSlot = false;
+
+    // Dia sem reunioes (fim de semana, feriado) ou hora fora da janela sem dia:
+    // o motivo e a oferta normal.
+    if (motivo && (motivo.tipo !== 'fora-da-janela' || !ymd)) {
+        return oferecerHorarios(chatId, leadData, exp, texto, explicacao);
+    }
+
+    let livres;
     try {
-        const livres = await cal.horariosLivres({ dias: 5, max: 60, aPartirDe: inicioDaAgenda(exp) });
-        const compativeis = ofertaDeHorarios.filtrarPorPedido(livres, pedido);
-        return compativeis.length ? livres[compativeis[0]] : null;
+        livres = ymd
+            ? await cal.horariosLivresDoDia(ymd, inicioDaAgenda(exp))
+            : await cal.horariosLivres({ dias: 5, max: 60, aPartirDe: inicioDaAgenda(exp) });
     } catch (e) {
         await avisarFalhaDeAgenda(e);
-        return null;
+        return false;
     }
+    livres = livres.filter((s) => !ofertaDeHorarios.slotVencido(s));
+
+    if (!ymd) {
+        const compativeis = ofertaDeHorarios.filtrarPorPedido(livres, pedido);
+        if (compativeis.length) return agendarHorario(chatId, leadData, texto, livres[compativeis[0]]);
+        const semHorario = pedido.hora
+            ? `Às ${ofertaDeHorarios.rotuloHora(pedido.hora)} não tenho livre nos próximos dias.`
+            : `Não tenho horário livre ${pedido.periodo === 'manha' ? 'de manhã' : 'à tarde'} nos próximos dias.`;
+        return oferecerHorarios(chatId, leadData, exp, texto, semHorario);
+    }
+
+    if (pedido.hora && !motivo) {
+        const naHora = ofertaDeHorarios.filtrarPorPedido(livres, { hora: pedido.hora });
+        if (naHora.length) return agendarHorario(chatId, leadData, texto, livres[naHora[0]]);
+    }
+    let doDia = livres;
+    if (pedido.periodo) {
+        const noPeriodo = ofertaDeHorarios.filtrarPorPedido(livres, { periodo: pedido.periodo });
+        if (noPeriodo.length) doDia = noPeriodo.map((i) => livres[i]);
+    }
+    if (!doDia.length) {
+        return oferecerHorarios(chatId, leadData, exp, texto, pedidoDeHorario.textoDiaCheio(ymd, agora));
+    }
+    const prefixo = explicacao || (pedido.hora ? pedidoDeHorario.textoOcupado({ ymd, hora: pedido.hora }, agora) : '');
+    const slots = pedidoDeHorario.escolherDoDia(doDia);
+    leadData.slotsOferecidos = slots.map(s => ({ start: s.start, end: s.end, calendarId: s.calendarId, label: s.label }));
+    leadData.aguardandoEscolhaSlot = true;
+    leadData.ofertaTexto = pedidoDeHorario.textoOpcoesDoDia(ymd, slots, agora, { diaJaCitado: Boolean(prefixo) });
+    const msg = [prefixo, leadData.ofertaTexto].filter(Boolean).join(' ');
+    await enviarMensagem(chatId, msg);
+    leadData.conversationHistory.push({ role: 'user', content: texto });
+    leadData.conversationHistory.push({ role: 'assistant', content: msg });
+    return true;
 }
 
 // Spec 0007: o lead mandou o e-mail depois da confirmacao sem link. Poe o

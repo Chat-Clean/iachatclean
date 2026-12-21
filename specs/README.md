@@ -39,3 +39,4 @@ specs/
 | [0011](0011-agenda-sem-feriado/spec.md) | Agenda sem feriado e, no numero de teste, a partir do fim do expediente de hoje | em producao |
 | [0012](0012-tempo-do-empresario/spec.md) | Confirmacao da reuniao diz que o tempo do empresario vale dinheiro (card DEV-242) | implementada |
 | [0013](0013-canal-v2/spec.md) | Canal do Agent Bot do ChatClean V2 (CCV2-140, #38) | validado localmente, sem ativação |
+| [0014](0014-agenda-do-dia-pedido/spec.md) | Agenda do dia que o lead pede, com o motivo de fim de semana, feriado e janela (CCV2-140) | validado localmente |
