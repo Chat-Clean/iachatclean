@@ -82,8 +82,9 @@ function rotuloSlot(date) {
 // Gera os slots candidatos (dias úteis, sem fim de semana nem feriado, janela
 // AGENDA_INICIO..AGENDA_FIM) a partir de `aPartirDe`. A grade de minutos vem do
 // domínio, que é onde ela é testada.
-function gerarCandidatos({ dias, aPartirDe }) {
-    const minutosDoDia = grade.gerarMinutosDoDia({
+// Minutos do dia em que uma reunião pode começar (janela, passo e almoço).
+function minutosDoDia() {
+    return grade.gerarMinutosDoDia({
         inicioMin: INICIO_MIN,
         fimMin: FIM_MIN,
         duracaoMin: DURACAO_MIN,
@@ -91,6 +92,10 @@ function gerarCandidatos({ dias, aPartirDe }) {
         almocoIni: ALMOCO_INI,
         almocoFim: ALMOCO_FIM
     });
+}
+
+function gerarCandidatos({ dias, aPartirDe }) {
+    const minutos = minutosDoDia();
 
     const slots = [];
     let uteis = 0;
@@ -101,7 +106,7 @@ function gerarCandidatos({ dias, aPartirDe }) {
         const ymd = ymdNatal(d);
         if (wd === 'Sat' || wd === 'Sun' || ehFeriadoIso(ymd)) continue;
         uteis++;
-        for (const mins of minutosDoDia) {
+        for (const mins of minutos) {
             const start = slotNatal(ymd, Math.floor(mins / 60), mins % 60);
             const end = new Date(start.getTime() + DURACAO_MIN * 60000);
             if (start.getTime() <= aPartirDe.getTime()) continue; // só futuro
@@ -142,6 +147,15 @@ async function horariosLivres({ dias = 5, max = 3, aPartirDe = new Date() } = {}
         }
     }
     return livres;
+}
+
+// Spec 0014: os horários livres de UM dia ("AAAA-MM-DD" em Natal), a partir de
+// agora quando o dia é hoje. Fim de semana e feriado não têm horário.
+async function horariosLivresDoDia(ymd, agora = new Date()) {
+    const inicioDoDia = slotNatal(ymd, 0, 0);
+    const aPartirDe = inicioDoDia > agora ? inicioDoDia : agora;
+    const livres = await horariosLivres({ dias: 1, max: 60, aPartirDe });
+    return livres.filter((s) => ymdNatal(s.start) === ymd);
 }
 
 // Cria o evento (bloqueio na agenda do time — sem convidar o cliente).
@@ -215,6 +229,8 @@ function diag() {
 module.exports = {
     configurado,
     horariosLivres,
+    horariosLivresDoDia,
+    minutosDoDia,
     agendarReuniao,
     convidarParaReuniao,
     cancelarReuniao,

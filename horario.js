@@ -18,22 +18,31 @@ const TZ = 'America/Recife'; // Natal-RN — UTC-3, sem horário de verão
 const ABRE = 9;   // 09h
 const FECHA = 18; // 18h (atende enquanto hora < 18)
 
-// Feriados nacionais de data fixa (MM-DD). Consciência Negra (11-20) é
-// feriado nacional desde 2024.
-const FERIADOS_FIXOS = new Set([
-    '01-01', // Confraternização Universal
-    '04-21', // Tiradentes
-    '05-01', // Dia do Trabalho
-    '09-07', // Independência
-    '10-12', // Nossa Senhora Aparecida
-    '11-02', // Finados
-    '11-15', // Proclamação da República
-    '11-20', // Consciência Negra
-    '12-25'  // Natal
+// Feriados nacionais de data fixa (MM-DD -> nome). Consciência Negra (11-20)
+// é feriado nacional desde 2024. O nome aparece para o lead quando ele pede
+// reunião no feriado (spec 0014).
+const FERIADOS_FIXOS = new Map([
+    ['01-01', 'Confraternização Universal'],
+    ['04-21', 'Tiradentes'],
+    ['05-01', 'Dia do Trabalho'],
+    ['09-07', 'Independência do Brasil'],
+    ['10-12', 'Nossa Senhora Aparecida'],
+    ['11-02', 'Finados'],
+    ['11-15', 'Proclamação da República'],
+    ['11-20', 'Dia da Consciência Negra'],
+    ['12-25', 'Natal']
 ]);
-// Extras/móveis por env (YYYY-MM-DD para um ano específico, ou MM-DD recorrente).
-const FERIADOS_EXTRA = new Set(
-    (process.env.FERIADOS || '').split(',').map(s => s.trim()).filter(Boolean)
+// Extras/móveis por env (YYYY-MM-DD para um ano específico, ou MM-DD recorrente),
+// com o nome opcional depois de "=": "2027-02-09=Carnaval,2027-03-26=Sexta-feira Santa".
+const FERIADOS_EXTRA = new Map(
+    (process.env.FERIADOS || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => {
+            const [data, ...nome] = s.split('=');
+            return [data.trim(), nome.join('=').trim()];
+        })
 );
 
 const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
@@ -48,16 +57,22 @@ function ymd(local) {
     const d = String(local.getDate()).padStart(2, '0');
     return `${y}-${m}-${d}`;
 }
+// "AAAA-MM-DD" (dia em Natal) -> nome do feriado, "" para feriado do env sem
+// nome, ou null quando não é feriado.
+function nomeDoFeriado(iso) {
+    const s = String(iso || '');
+    const md = s.slice(5);
+    if (FERIADOS_EXTRA.has(s)) return FERIADOS_EXTRA.get(s);
+    if (FERIADOS_EXTRA.has(md)) return FERIADOS_EXTRA.get(md);
+    if (FERIADOS_FIXOS.has(md)) return FERIADOS_FIXOS.get(md);
+    return null;
+}
 function ehFeriado(local) {
-    const iso = ymd(local);
-    const md = iso.slice(5);
-    return FERIADOS_FIXOS.has(md) || FERIADOS_EXTRA.has(iso) || FERIADOS_EXTRA.has(md);
+    return nomeDoFeriado(ymd(local)) !== null;
 }
 // "AAAA-MM-DD" (dia em Natal) -> feriado? Usado pelo plantão da LP (spec 0008).
 function ehFeriadoIso(iso) {
-    const s = String(iso || '');
-    const md = s.slice(5);
-    return FERIADOS_FIXOS.has(md) || FERIADOS_EXTRA.has(s) || FERIADOS_EXTRA.has(md);
+    return nomeDoFeriado(iso) !== null;
 }
 function ehDiaUtil(local) {
     const dia = local.getDay();
@@ -117,4 +132,4 @@ function fimDoExpedienteDeHoje(date = new Date()) {
     return new Date(`${ymd(paraLocal(date))}T${String(FECHA).padStart(2, '0')}:00:00-03:00`);
 }
 
-module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, proximoExpedienteDepoisDoFechamento, fimDoExpedienteDeHoje, TZ };
+module.exports = { estaEmExpediente, ehFeriado, ehFeriadoIso, nomeDoFeriado, proximoExpedienteDepoisDoFechamento, fimDoExpedienteDeHoje, TZ };

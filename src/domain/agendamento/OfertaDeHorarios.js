@@ -111,13 +111,37 @@ function horaDoTexto(t, nSlots) {
     return { h, min: m[2] !== undefined ? Number(m[2]) : null };
 }
 
+// Spec 0014: o dia que o lead pede, mesmo fora da oferta. "segunda" sozinha pode
+// ser a segunda opcao; vira dia quando ha segunda na oferta, quando vem como
+// "segunda-feira" ou junto de hora, periodo ou preposicao ("na segunda", "segunda as 10").
+const SEGUNDA_COMO_DIA = [
+    /\bsegunda[- ]feira\b/,
+    /\b(?:na|nessa|nesta|proxima|pra|para|de|ate)\s+segunda\b/,
+    /\bsegunda\s+(?:as|a partir|de manha|a tarde|pela|cedo|\d)/
+];
+
+function dataDoTexto(t) {
+    const barra = t.match(/(?<![\d/])([0-3]?\d)\/([01]?\d)(?![\d/])/);
+    if (barra) {
+        const d = Number(barra[1]);
+        const m = Number(barra[2]);
+        if (d >= 1 && d <= 31 && m >= 1 && m <= 12) return { d, m };
+    }
+    const dia = t.match(/\bdia\s+([0-3]?\d)(?!\d|\s*(?:h|:|horas?)\b)/);
+    if (dia && Number(dia[1]) >= 1 && Number(dia[1]) <= 31) return { d: Number(dia[1]), m: null };
+    return null;
+}
+
 function diaDoTexto(t, info) {
     if (/\bhoje\b/.test(t)) return { relativo: 0 };
+    if (/\bdepois de amanha\b/.test(t)) return { relativo: 2 };
     if (/\bamanha\b/.test(t)) return { relativo: 1 };
-    for (const d of ['terca', 'quarta', 'quinta', 'sexta']) {
+    const data = dataDoTexto(t);
+    if (data) return { data };
+    for (const d of ['terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo']) {
         if (new RegExp(`\\b${d}\\b`).test(t)) return { semana: d };
     }
-    // "segunda" e dia da semana ou ordinal. So vale como dia quando ha segunda na oferta.
+    if (SEGUNDA_COMO_DIA.some((r) => r.test(t))) return { semana: 'segunda' };
     if (/\bsegunda\b(?!\s*(opcao|opção|horario))/.test(t) && info.some((i) => i.diaSemAcento === 'segunda')) {
         return { semana: 'segunda' };
     }
@@ -148,6 +172,8 @@ const ACEITE = new RegExp(`^${PALAVRA_DE_ACEITE}(?:[\\s,.!]+${PALAVRA_DE_ACEITE}
 // Mensagem longa e conversa, nao resposta a oferta ("perco 3h por dia").
 const MAX_CHARS_DE_ESCOLHA = 80;
 
+const mesmaData = (p, { d, m }) => Number(p.dd) === d && (m === null || Number(p.mm) === m);
+
 // Pedido do lead (dia, hora, periodo) aplicado a uma lista de horarios.
 // Devolve os indices compativeis, do mais proximo para o mais distante.
 function filtrarPorPedido(slots, pedido, agora = new Date()) {
@@ -157,6 +183,7 @@ function filtrarPorPedido(slots, pedido, agora = new Date()) {
         .filter(({ p }) => {
             if (pedido.dia && pedido.dia.relativo !== undefined && diasEntre(hoje, p.ymd) !== pedido.dia.relativo) return false;
             if (pedido.dia && pedido.dia.semana && p.diaSemAcento !== pedido.dia.semana) return false;
+            if (pedido.dia && pedido.dia.data && !mesmaData(p, pedido.dia.data)) return false;
             if (pedido.hora && (p.h !== pedido.hora.h || (pedido.hora.min !== null && p.min !== pedido.hora.min))) return false;
             if (pedido.periodo && periodo(p.h) !== pedido.periodo) return false;
             return true;
@@ -176,7 +203,9 @@ function filtrarPorPedido(slots, pedido, agora = new Date()) {
 function interpretarEscolha(texto, slots, extraido = {}, agora = new Date()) {
     if (!slots || !slots.length) return null;
     const t = normalizar(texto);
-    if (t.length > MAX_CHARS_DE_ESCOLHA) return null;
+    // Conversa longa nao e escolha, a menos que a extracao confirme um horario
+    // preferido ("na verdade eu queria ver segunda-feira as 10 horas, pode?").
+    if (t.length > MAX_CHARS_DE_ESCOLHA && !(extraido && extraido.horarioPreferido)) return null;
     const info = slots.map((s) => partesLocais(s.start));
 
     const pedido = {
@@ -199,8 +228,18 @@ function interpretarEscolha(texto, slots, extraido = {}, agora = new Date()) {
     return null;
 }
 
+// Spec 0014: dia, hora e periodo que o lead pediu sem ter oferta na mesa
+// ("quero uma reuniao segunda as 10h"). null quando nao pediu nenhum.
+function pedidoDoTexto(texto) {
+    const t = normalizar(texto);
+    const pedido = { dia: diaDoTexto(t, []), hora: horaDoTexto(t, 0), periodo: periodoDoTexto(t) };
+    return pedido.dia || pedido.hora || pedido.periodo ? pedido : null;
+}
+
 module.exports = {
     escolherDoisHorarios,
+    pedidoDoTexto,
+    rotuloHora,
     textoDaOferta,
     textoDaConfirmacao,
     textoDoSlot,
