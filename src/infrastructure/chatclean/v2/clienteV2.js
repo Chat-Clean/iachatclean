@@ -9,6 +9,8 @@
 //  `destino` é o que o tradutorV2 extraiu do evento: { accountId, conversationId }.
 // =============================================================
 
+const { temAtendente } = require('./tradutorV2');
+
 function criarClienteV2({ baseUrl, token, inboxId, http, timeout = 30000 }) {
     const base = String(baseUrl || '').replace(/\/+$/, '');
     const headers = { api_access_token: token, 'Content-Type': 'application/json' };
@@ -29,7 +31,7 @@ function criarClienteV2({ baseUrl, token, inboxId, http, timeout = 30000 }) {
         configurado: () => Boolean(base && token),
         async pendente(destino) {
             const { data } = await http.get(urlConversa(destino), { headers, timeout, maxRedirects: 0 });
-            return data.inbox_id === inboxId && data.status === 'pending' && !data.meta?.assignee;
+            return data.inbox_id === inboxId && data.status === 'pending' && !temAtendente(data.meta);
         },
         enviarMensagem: (destino, texto) => criarMensagem(destino, texto, false),
         enviarNota: (destino, texto) => criarMensagem(destino, texto, true),

@@ -65,11 +65,25 @@ describe('tradutor — evento do ChatClean V2', () => {
             { conversation: { id: 42, status: 'pending', meta: { assignee: { id: 7 } } } },
             MOTIVOS.TICKET_ASSUMIDO
         ],
+        [
+            'conversa com atendente humano',
+            { conversation: { id: 42, status: 'pending', meta: { assignee: { id: 7 }, assignee_type: 'User' } } },
+            MOTIVOS.TICKET_ASSUMIDO
+        ],
         ['contato sem telefone', { sender: { id: 55, name: 'Insta', phone_number: null } }, MOTIVOS.SEM_TELEFONE]
     ])('descarta %s', (_, sobrescrever, motivo) => {
         const r = traduzir(eventoV2(sobrescrever));
         expect(r.aceita).toBe(false);
         expect(r.motivo).toBe(motivo);
+    });
+
+    it('conversa com o próprio robô como responsável continua com a IA', () => {
+        const r = traduzir(
+            eventoV2({
+                conversation: { id: 42, status: 'pending', meta: { assignee: { id: 13 }, assignee_type: 'AgentBot' } }
+            })
+        );
+        expect(r.aceita).toBe(true);
     });
 
     it('com soPendentes desligado, responde mesmo com a conversa aberta', () => {
@@ -122,6 +136,16 @@ describe('clienteV2', () => {
             'https://chat.exemplo/api/v1/accounts/1/conversations/42/toggle_status'
         );
         expect(http.post.mock.calls[0][1]).toEqual({ status: 'open' });
+    });
+
+    it('conversa pendente com o robô como responsável segue com a IA; com humano, não', async () => {
+        const conversa = (meta) => ({ data: { inbox_id: 3, status: 'pending', meta } });
+        const http = { get: vi.fn() };
+        const cliente = criarClienteV2({ baseUrl: 'https://chat.exemplo', token: 'tk', inboxId: 3, http });
+        http.get.mockResolvedValueOnce(conversa({ assignee: { id: 13 }, assignee_type: 'AgentBot' }));
+        expect(await cliente.pendente(destino)).toBe(true);
+        http.get.mockResolvedValueOnce(conversa({ assignee: { id: 7 }, assignee_type: 'User' }));
+        expect(await cliente.pendente(destino)).toBe(false);
     });
 
     it('sem URL ou token não está configurado', () => {

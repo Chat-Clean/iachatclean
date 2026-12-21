@@ -32,10 +32,16 @@ function ehEventoV2(body) {
     );
 }
 
+// O V2 cria a conversa do canal com o próprio robô como responsável
+// (assignee_type "AgentBot"). Isso não é um humano assumindo.
+function temAtendente(meta) {
+    return Boolean(meta && meta.assignee) && meta.assignee_type !== 'AgentBot';
+}
+
 function humanoAssumiu(conversa, soPendentes) {
     if (!soPendentes) return false;
     if (conversa.status !== 'pending') return true;
-    return Boolean(conversa.meta && conversa.meta.assignee);
+    return temAtendente(conversa.meta);
 }
 
 function traduzirV2(body, opcoes = {}) {
@@ -71,4 +77,4 @@ function traduzirV2(body, opcoes = {}) {
     });
 }
 
-module.exports = { ehEventoV2, traduzirV2 };
+module.exports = { ehEventoV2, traduzirV2, temAtendente };
