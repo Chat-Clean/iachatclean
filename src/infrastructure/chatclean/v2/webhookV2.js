@@ -60,7 +60,12 @@ const entrada = z.object({
     content: z.string().nullable(),
     sender: z.object({ id, phone_number: z.string(), name: z.string().nullish(), is_group: z.boolean().optional() }),
     conversation: z
-        .object({ id, inbox_id: id, status: z.string(), meta: z.object({ assignee: z.object({}).nullable() }) })
+        .object({
+            id,
+            inbox_id: id,
+            status: z.string(),
+            meta: z.object({ assignee: z.object({}).nullable(), assignee_type: z.string().nullish() })
+        })
         .passthrough(),
     attachments: z.array(z.object({ file_type: z.string(), data_url: z.string().nullable().optional() })).optional()
 });
