@@ -210,3 +210,53 @@ describe('uma pergunta por mensagem (item 5)', () => {
         expect(SYSTEM_SDR).toMatch(/NUNCA peça para ele explicar melhor/);
     });
 });
+
+// Spec 0015: lead da pagina forms.chatclean.com.br/disparos.
+describe('lead da pagina de disparos', () => {
+    const DISPAROS = {
+        fonte: 'lp', funil: 'chatclean_lp_disparos', completo: true, nome: 'Erika Souza', empresa: 'Loja Sorriso',
+        atendentes: '2-5', segmento: 'varejo', dor: 'disparo_base', base: '2000_10000', objetivo: 'reativar'
+    };
+
+    it('CA-001: traduz origem, dor, base e objetivo', () => {
+        const f = lerFormulario(DISPAROS);
+        expect(f).toMatchObject({
+            caminho: 'completo', disparos: true, origem: 'página de disparos em massa',
+            dor: 'quer fazer disparos em massa para a base de clientes',
+            base: '2 mil a 10 mil contatos', objetivoDisparo: 'trazer de volta quem parou de comprar'
+        });
+        expect(respostasDoFormulario(f)).toEqual(expect.arrayContaining([
+            ['Tamanho da base', '2 mil a 10 mil contatos'],
+            ['Objetivo dos disparos', 'trazer de volta quem parou de comprar']
+        ]));
+    });
+
+    it('CA-002: a abertura fala do formulario de disparos, e nao de diagnostico', () => {
+        for (const completo of [true, false]) {
+            const p = abertura({ formulario: lerFormulario({ ...DISPAROS, completo }) });
+            expect(p).toMatch(/FORMULÁRIO SOBRE DISPAROS/);
+            expect(p).not.toMatch(/fez o diagnóstico|O DIAGNÓSTICO/);
+            expect(p).toContain('PÁGINA DE DISPAROS EM MASSA');
+        }
+    });
+
+    it('CA-003: a orientacao vale no meio da conversa, sem valor nem promessa', () => {
+        const p = promptResposta({
+            isInicioConversa: false, mensagemSanitizada: 'quanto custa cada disparo?', proximoCampo: null,
+            leadData: { conversationHistory: [], formulario: lerFormulario(DISPAROS) },
+            expediente: { aberto: true, proximoExpediente: null }
+        });
+        const trecho = p.slice(p.indexOf('PÁGINA DE DISPAROS'), p.indexOf('nem retorno.') + 12);
+        expect(trecho).toMatch(/NÃO cite valores/);
+        expect(trecho).toMatch(/NUNCA garanta que o número não será bloqueado/);
+        expect(trecho).not.toMatch(/R\$/);
+    });
+
+    it('CA-004: lead de outra pagina continua igual', () => {
+        const f = lerFormulario(COMPLETO);
+        expect(f.disparos).toBe(false);
+        const p = abertura({ formulario: f });
+        expect(p).toContain('JÁ PREENCHEU O DIAGNÓSTICO inteiro');
+        expect(p).not.toContain('PÁGINA DE DISPAROS');
+    });
+});

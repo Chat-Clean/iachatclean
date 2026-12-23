@@ -198,14 +198,31 @@ function linhaAbertura(form, proximoCampo, nomeDito = null, jaAberta = false) {
     const primeiroNome = form.nome ? String(form.nome).split(' ')[0] : null;
     const empresa = form.empresa || null;
     const oi = primeiroNome ? `"Oi, ${primeiroNome}! Tudo bem?"` : '"Oi! Tudo bem?"';
+    // O lead da pagina de disparos nao fez diagnostico: preencheu o formulario de disparos (spec 0015).
+    const oForm = form.disparos ? 'formulário sobre disparos' : 'diagnóstico';
     const linha1 = jaAberta
-        ? `uma reação curta ao que ${primeiroNome ? 'ele' : 'a pessoa'} respondeu à mensagem automática (ex.: "Bora!", "Claro, vamos lá"), SEM cumprimentar e sem se apresentar, e, na mesma linha, que você está com o diagnóstico que ${primeiroNome ? 'ele' : 'a pessoa'} fez (aqui pode falar "vi", no singular)`
-        : `${oi} e, na mesma linha, que é do comercial da ChatClean e viu que ${primeiroNome ? 'ele' : 'a pessoa'} fez o diagnóstico há pouco (aqui pode falar "vi", no singular)`;
+        ? `uma reação curta ao que ${primeiroNome ? 'ele' : 'a pessoa'} respondeu à mensagem automática (ex.: "Bora!", "Claro, vamos lá"), SEM cumprimentar e sem se apresentar, e, na mesma linha, que você está com o ${oForm} que ${primeiroNome ? 'ele' : 'a pessoa'} ${form.disparos ? 'preencheu' : 'fez'} (aqui pode falar "vi", no singular)`
+        : `${oi} e, na mesma linha, que é do comercial da ChatClean e viu que ${primeiroNome ? 'ele' : 'a pessoa'} ${form.disparos ? 'preencheu' : 'fez'} o ${oForm} há pouco (aqui pode falar "vi", no singular)`;
     const regras = `Escreva como um vendedor de verdade puxando conversa no WhatsApp: leve, informal, frases do dia a dia, NUNCA como quem lê um relatório. São 3 linhas curtas e cada linha vira um balão separado, NESTA ORDEM: (1) ${linha1}; (2) uma frase curta mostrando que entendeu o caso, com as palavras do dia a dia, e que é bem isso que a ChatClean resolve (ex.: "Cliente se perdendo no meio da conversa é muito comum quando o WhatsApp fica espalhado na equipe, e é bem isso que a gente resolve"); (3) a pergunta, curta e natural${empresa ? ', citando a ' + empresa : ''}. PROIBIDO: "vimos no seu diagnóstico", repetir a resposta do formulário como frase de ficha ("a falta de organização tem feito vocês perderem clientes"), "decide sozinho ou com mais alguém", "uma ferramenta assim", texto institucional, "como posso te ajudar?". NUNCA pergunte nada que já está no formulário, NÃO fale de preço.`;
     if (caminho === 'completo') {
-        return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O DIAGNÓSTICO inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo${proximoCampo && proximoCampo.campo === 'decisor' ? `, quem decide (ex.: "E aí${empresa ? ' na ' + empresa : ''}, é você que cuida dessa parte?")` : ''}.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+        return `- Esta é a PRIMEIRA mensagem, e o lead JÁ PREENCHEU O ${oForm.toUpperCase()} inteiro (${form.origem}). Respostas dele: ${respostas}. ${regras} A pergunta é a próxima informação que falta no fluxo${proximoCampo && proximoCampo.campo === 'decisor' ? `, quem decide (ex.: "E aí${empresa ? ' na ' + empresa : ''}, é você que cuida dessa parte?")` : ''}.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
     }
-    return `- Esta é a PRIMEIRA mensagem, e o lead COMEÇOU O DIAGNÓSTICO e parou no meio (${form.origem}). O que ele já respondeu: ${respostas}. ${regras} Retome de onde ele parou e peça só a próxima informação que falta, uma só.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+    return `- Esta é a PRIMEIRA mensagem, e o lead COMEÇOU O ${oForm.toUpperCase()} e parou no meio (${form.origem}). O que ele já respondeu: ${respostas}. ${regras} Retome de onde ele parou e peça só a próxima informação que falta, uma só.${proxima} Se o cliente já perguntou algo, responda curto antes.`;
+}
+
+// Lead da pagina de disparos (spec 0015): vale a conversa inteira, nao so a
+// abertura. Os limites vem do que a pagina promete e do que a plataforma faz.
+function linhaDisparos(form) {
+    if (!form || !form.disparos) return '';
+    const caso = [
+        form.objetivoDisparo ? 'quer ' + form.objetivoDisparo : null,
+        form.base ? 'base: ' + form.base : null
+    ].filter(Boolean).join('; ');
+    return `- Este lead veio da PÁGINA DE DISPAROS EM MASSA${caso ? ' (' + caso + ')' : ''}. O assunto dele é disparo: ligue tudo a isso, não ao atendimento em geral. Se abrir a conversa, diga que viu o formulário de disparos dele (não chame de "diagnóstico").
+  O que você pode afirmar: o envio sai pela API Oficial, com o texto aprovado antes pela Meta; dá para separar os contatos por etiqueta, usar o nome de cada um e marcar dia e hora; a resposta entra na fila da equipe, com o histórico; cada campanha mostra enviadas, entregues, lidas e respondidas; quem pede para sair não recebe mais.
+  Se perguntar de bloqueio: o envio é oficial, e o cuidado é mandar para quem já conhece a empresa. NUNCA garanta que o número não será bloqueado e não recomende lista comprada.
+  Se perguntar quantos por dia: a Meta libera aos poucos conforme a qualidade dos envios, e lista maior sai em lotes.
+  Se perguntar o custo do disparo: a Meta cobra por mensagem enviada, à parte do plano, e o especialista faz a conta com a base dele na reunião. NÃO cite valores. NUNCA prometa quantidade de vendas nem retorno.`;
 }
 
 // Botao "Continuar" do template de formulario incompleto: a IA revisa o que
@@ -213,7 +230,7 @@ function linhaAbertura(form, proximoCampo, nomeDito = null, jaAberta = false) {
 function linhaContinuar(form, proximoCampo) {
     const caminho = form && form.caminho;
     const proxima = proximoCampo ? ' Assunto da pergunta: ' + proximoCampo.pergunta : '';
-    const base = '- O cliente clicou no botão "Continuar" da mensagem sobre o diagnóstico que ele começou no formulário.';
+    const base = '- O cliente clicou no botão "Continuar" da mensagem sobre o ' + (form && form.disparos ? 'formulário de disparos que ele começou.' : 'diagnóstico que ele começou no formulário.');
     const regras = ' NUNCA pergunte o que já está respondido. PROIBIDO texto institucional, "como posso te ajudar?" e preço.';
     if (!proximoCampo) return base + ' O que falta já foi respondido: siga para o próximo passo sem fazer pergunta do formulário.';
     if (caminho === 'parcial' || caminho === 'completo') {
@@ -318,6 +335,7 @@ function promptResposta({ isInicioConversa, mensagemSanitizada, proximoCampo, le
 ${leadData.analiseImagem ? '- O cliente ENVIOU UMA IMAGEM e você CONSEGUIU vê-la. Conteúdo: ' + leadData.analiseImagem + '\n  Comente de forma natural e útil o que viu (ex.: se for um print de conversa, reconheça do que se trata) e siga ajudando/qualificando. NUNCA diga que não consegue ver ou abrir imagens.' : ''}
 ${conversaJaAberta ? '- Antes desta fala do cliente, VOCÊ já mandou (mensagem automática, está no histórico): ' + jaEnviadas.map((t) => '"' + t.replace(/\s+/g, ' ') + '"').join(' e ') + '. A fala dele responde a isso: continue a conversa daí. NÃO cumprimente de novo (nada de "Oi", "Olá", "Tudo bem?", "Que bom que você chamou"), não se apresente e não pergunte de novo como pode ajudar.' : ''}
 ${leadData.clicouContinuar ? linhaContinuar(leadData.formulario, proximoCampo) : isInicioConversa ? linhaAbertura(leadData.formulario, proximoCampo, leadData.nomeDito ? leadData.nome : null, conversaJaAberta) : ''}
+${linhaDisparos(leadData.formulario)}
 ${leadData.aguardandoEscolhaSlot && !leadData.perguntarMotivoAgora ? '- O SISTEMA já ofereceu dois horários de reunião' + (leadData.ofertaTexto ? ' ("' + leadData.ofertaTexto + '")' : '') + ' e aguarda a escolha. Responda o que ele trouxe e feche perguntando qual dos dois fica melhor, repetindo só esses horários. Se ele pediu um horário que não está entre eles, diga que esse não está livre e repita os dois. NUNCA diga que a reunião está marcada: quem confirma é o sistema.' : ''}
 ${leadData.perguntarMotivoAgora ? '- O cliente disse que NÃO tem interesse. Faça UMA pergunta curta e gentil para entender o motivo, sem insistir na venda e sem oferecer reunião.' : ''}
 ${perguntou && !leadData.perguntarMotivoAgora
