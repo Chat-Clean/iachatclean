@@ -16,13 +16,16 @@
 
 const FUNIS = {
     chatclean_lp_quiz: 'LP principal (diagnóstico)',
-    chatclean_lp_black: 'LP Black November'
+    chatclean_lp_black: 'LP Black November',
+    chatclean_lp_disparos: 'página de disparos em massa'
 };
+const FUNIL_DE_DISPAROS = 'chatclean_lp_disparos';
 
 const ATENDENTES = {
     '1': 'só ele atende',
     '2-5': '2 a 5 pessoas atendendo',
     '6-10': '6 a 10 pessoas atendendo',
+    '11+': 'mais de 10 pessoas atendendo',
     '11-20': '11 a 20 pessoas atendendo',
     '21+': 'mais de 20 pessoas atendendo'
 };
@@ -51,7 +54,28 @@ const DOR = {
     falta_organizacao: 'perde clientes por falta de organização',
     quero_automatizar: 'quer automatizar parte do atendimento',
     fora_horario: 'perde quem chama fora do horário',
-    base_parada: 'tem uma base de contatos parada'
+    base_parada: 'tem uma base de contatos parada',
+    // Opcoes da LP desde 16/12
+    ver_atendimento: 'quer saber o que acontece no atendimento',
+    demora_whatsapp: 'perde cliente por demora no WhatsApp',
+    ia_atendimento: 'quer colocar IA para atender os clientes',
+    disparo_base: 'quer fazer disparos em massa para a base de clientes',
+    api_oficial: 'quer o WhatsApp oficial da empresa, sem risco de bloqueio'
+};
+
+// Perguntas proprias da pagina de disparos (spec 0015).
+const BASE = {
+    ate_500: 'até 500 contatos',
+    '500_2000': '500 a 2 mil contatos',
+    '2000_10000': '2 mil a 10 mil contatos',
+    '10000+': 'mais de 10 mil contatos',
+    nao_sei: 'não sabe o tamanho da base'
+};
+const OBJETIVO_DO_DISPARO = {
+    reativar: 'trazer de volta quem parou de comprar',
+    promocao: 'divulgar promoções e lançamentos',
+    orcamento: 'retomar orçamentos que não fecharam',
+    avisos: 'avisar e lembrar clientes (agenda, entrega, cobrança)'
 };
 
 // Cargo (LP principal desde 02/12). Dono e autonomo respondem "quem decide".
@@ -122,7 +146,11 @@ function lerFormulario(dados) {
         equipe: traduz(ATENDENTES, dados.atendentes),
         volume: traduz(VOLUME, dados.volume),
         segmento: traduz(SEGMENTO, dados.segmento),
-        dor: traduz(DOR, dados.dor)
+        dor: traduz(DOR, dados.dor),
+        // So a pagina de disparos preenche estes tres.
+        disparos: dados.funil === FUNIL_DE_DISPAROS,
+        base: traduz(BASE, dados.base),
+        objetivoDisparo: traduz(OBJETIVO_DO_DISPARO, dados.objetivo)
     };
 }
 
@@ -135,7 +163,9 @@ function respostasDoFormulario(form) {
         form.segmento ? ['Segmento', form.segmento] : null,
         form.equipe ? ['Equipe', form.equipe] : null,
         form.volume ? ['Volume', form.volume] : null,
-        form.dor ? ['O que quer resolver', form.dor] : null
+        form.dor ? ['O que quer resolver', form.dor] : null,
+        form.base ? ['Tamanho da base', form.base] : null,
+        form.objetivoDisparo ? ['Objetivo dos disparos', form.objetivoDisparo] : null
     ].filter(Boolean);
     return itens.concat(form.respostasLivres || []);
 }
