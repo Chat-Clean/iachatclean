@@ -41,3 +41,4 @@ specs/
 | [0013](0013-canal-v2/spec.md) | Canal do Agent Bot do ChatClean V2 (CCV2-140, #38) | validado localmente, sem ativação |
 | [0014](0014-agenda-do-dia-pedido/spec.md) | Agenda do dia que o lead pede, com o motivo de fim de semana, feriado e janela (CCV2-140) | validado localmente |
 | [0015](0015-lead-da-pagina-de-disparos/spec.md) | Lead da pagina de disparos: a IA reconhece a origem, a base e o objetivo | validado localmente |
+| [0016](0016-automacoes-no-v2/spec.md) | Plantão, rodízio, retomadas, repasse e oportunidade na plataforma nova | validado localmente |
