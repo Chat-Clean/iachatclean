@@ -30,9 +30,9 @@ if (REDIS_URL) {
     }
 }
 
-// Só os números da beta entram nas varreduras de retomada e plantão.
+// Beta: uma chave por número. V2: uma por conversa ("v2:conta:conversa").
 const leadKey = (id) => id.startsWith('v2:') ? `${PREFIX}:${id}` : `${PREFIX}:lead:${id}`;
-const idsBetaEmMemoria = () => [...mem.keys()].filter(id => !id.startsWith('v2:'));
+const idsEmMemoria = (v2) => [...mem.keys()].filter(id => id.startsWith('v2:') === v2);
 const leadsListKey = `${PREFIX}:leads`;
 const lockKey      = (chatId) => `${PREFIX}:lock:${chatId}`;
 
@@ -93,25 +93,25 @@ async function deleteLead(chatId) {
 }
 
 // Lista os chatIds com estado ativo (para o varredor de follow-up).
-// Redis: SCAN por prefixo. Memória: chaves do Map.
-async function scanLeadIds() {
+// Redis: SCAN por prefixo. Memória: chaves do Map. Com { v2: true }, as do V2.
+async function scanLeadIds({ v2 = false } = {}) {
     if (usingRedis) {
         try {
             const ids = [];
-            const prefixo = `${PREFIX}:lead:`;
+            const prefixo = v2 ? `${PREFIX}:` : `${PREFIX}:lead:`;
             let cursor = '0';
             do {
-                const [next, keys] = await redis.scan(cursor, 'MATCH', `${prefixo}*`, 'COUNT', 200);
+                const [next, keys] = await redis.scan(cursor, 'MATCH', v2 ? `${prefixo}v2:*` : `${prefixo}*`, 'COUNT', 200);
                 cursor = next;
                 for (const k of keys) ids.push(k.slice(prefixo.length));
             } while (cursor !== '0');
             return ids;
         } catch (e) {
             console.error('❌ scanLeadIds:', e.message);
-            return idsBetaEmMemoria();
+            return idsEmMemoria(v2);
         }
     }
-    return idsBetaEmMemoria();
+    return idsEmMemoria(v2);
 }
 
 // Leads qualificados (histórico append-only)

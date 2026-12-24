@@ -22,6 +22,7 @@ const ambiente = z.object({
     CC_V2_INBOX_ID: idNoAmbiente,
     CC_V2_BOT_TOKEN: z.string().trim().min(1),
     CC_V2_WEBHOOK_SECRET: z.string().trim().min(1),
+    CC_V2_USER_TOKEN: z.string().trim().default(''),
     CC_V2_ALLOWED_CONTACTS: z.string().default('')
 });
 
@@ -43,6 +44,7 @@ function configurarV2(env) {
         accountId: config.CC_V2_ACCOUNT_ID,
         inboxId: config.CC_V2_INBOX_ID,
         token: config.CC_V2_BOT_TOKEN,
+        tokenUsuario: config.CC_V2_USER_TOKEN,
         secret: config.CC_V2_WEBHOOK_SECRET,
         contatos: config.CC_V2_ALLOWED_CONTACTS.split(',')
             .map((numero) => numero.trim())
